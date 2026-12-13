@@ -7,7 +7,8 @@
         { id: 'own', label: 'عندي' },
         { id: 'reading', label: 'بقرأ' },
         { id: 'done', label: 'خلصت' },
-        { id: 'lent', label: 'معار' }
+        { id: 'lent', label: 'معار' },
+        { id: 'borrowed', label: 'مستعار' }
     ];
 
     var $ = function (id) { return document.getElementById(id); };
