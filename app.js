@@ -6,7 +6,8 @@
     var STATUSES = [
         { id: 'own', label: 'عندي' },
         { id: 'reading', label: 'بقرأ' },
-        { id: 'done', label: 'خلصت' }
+        { id: 'done', label: 'خلصت' },
+        { id: 'lent', label: 'معار' }
     ];
 
     var $ = function (id) { return document.getElementById(id); };
@@ -59,7 +60,7 @@
         return false;
     }
 
-    /* بحث عربي: نشيل التشكيل ونوحّد الحروف المتشابهة */
+    /* بحث عربي: إزالة التشكيل وتوحيد الحروف المتشابهة */
     function norm(text) {
         return String(text == null ? '' : text)
             .replace(/[\u0610-\u061A\u064B-\u065F\u0670\u06D6-\u06ED]/g, '')
@@ -75,11 +76,11 @@
     }
 
     function countLabel(n) {
-        if (n === 0) return 'مكتبتك فاضية';
+        if (n === 0) return 'مكتبتك فارغة';
         if (n === 1) return 'كتاب واحد';
-        if (n === 2) return 'كتابين';
+        if (n === 2) return 'كتابان';
         if (n <= 10) return n + ' كتب';
-        return n + ' كتاب';
+        return n + ' كتاباً';
     }
 
     function fmtDate(iso) {
@@ -101,10 +102,10 @@
 
     var toastTimer = null;
     function clearToast() {
-        var node = $('toast');
         if (toastTimer) clearTimeout(toastTimer);
-        node.hidden = true;
+        $('toast').hidden = true;
     }
+
     function toast(message) {
         var node = $('toast');
         node.textContent = message;
@@ -134,6 +135,7 @@
             id: typeof raw.id === 'string' && raw.id ? raw.id : newId(),
             title: title.slice(0, 300),
             author: typeof raw.author === 'string' ? raw.author.trim().slice(0, 200) : '',
+            shelf: typeof raw.shelf === 'string' ? raw.shelf.trim().slice(0, 120) : '',
             note: typeof raw.note === 'string' ? raw.note.slice(0, 2000) : '',
             status: isStatus(raw.status) ? raw.status : 'own',
             rating: clampRating(raw.rating),
@@ -156,7 +158,7 @@
         try {
             parsed = JSON.parse(raw);
         } catch (err) {
-            console.warn('مكتبتي: البيانات المحفوظة مش مقروءة', err);
+            console.warn('مكتبتي: البيانات المحفوظة غير مقروءة', err);
             return [];
         }
         var list = parsed && Array.isArray(parsed.books) ? parsed.books : [];
@@ -176,7 +178,7 @@
             return true;
         } catch (err) {
             state.storageOK = false;
-            showStorageWarning('المتصفح رفض يحفظ البيانات (يمكن المساحة اتملت أو إنك في وضع التصفح المتخفي). الكتب اللي هتضيفها مش هتتحفظ بعد ما تقفل الصفحة — صدّر نسخة احتياطية حالاً.');
+            showStorageWarning('رفض المتصفح حفظ البيانات (قد تكون المساحة ممتلئة أو أنك في وضع التصفح الخاص). الكتب التي تضيفها لن تبقى بعد إغلاق الصفحة — صدّر نسخة احتياطية الآن.');
             return false;
         }
     }
@@ -194,7 +196,9 @@
         var out = state.books.filter(function (book) {
             if (state.filter !== 'all' && book.status !== state.filter) return false;
             if (!q) return true;
-            return norm(book.title).indexOf(q) !== -1 || norm(book.author).indexOf(q) !== -1;
+            return norm(book.title).indexOf(q) !== -1 ||
+                norm(book.author).indexOf(q) !== -1 ||
+                norm(book.shelf).indexOf(q) !== -1;
         });
         out.sort(function (a, b) {
             if (a.addedAt !== b.addedAt) return a.addedAt < b.addedAt ? 1 : -1;
@@ -254,6 +258,17 @@
             main.appendChild(author);
         }
 
+        if (book.shelf) {
+            var shelf = document.createElement('p');
+            shelf.className = 'shelf';
+            var shelfLabel = document.createElement('span');
+            shelfLabel.className = 'shelf-label';
+            shelfLabel.textContent = 'الرف:';
+            shelf.appendChild(shelfLabel);
+            shelf.appendChild(document.createTextNode(' ' + book.shelf));
+            main.appendChild(shelf);
+        }
+
         var meta = document.createElement('div');
         meta.className = 'meta';
         if (book.rating > 0) {
@@ -281,8 +296,8 @@
         var del = document.createElement('button');
         del.type = 'button';
         del.className = 'del';
+        del.setAttribute('aria-label', 'حذف ' + book.title);
         del.innerHTML = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><path d="M4 7h16"/><path d="M9.5 7V4.6h5V7"/><path d="M6.6 7l.9 12.4h9l.9-12.4"/><path d="M10.2 11v5.2M13.8 11v5.2"/></svg>';
-        del.setAttribute('aria-label', 'امسح ' + book.title);
         del.addEventListener('click', function () { askDelete(book.id); });
 
         li.appendChild(main);
@@ -298,9 +313,9 @@
 
         if (!books.length) {
             if (!state.books.length) {
-                empty.textContent = 'لسه مفيش كتب. اضغط «+ ضيف كتاب» وابدأ تسجّل اللي عندك.';
+                empty.textContent = 'لا توجد كتب بعد. اضغط «+ إضافة كتاب» وابدأ بتسجيل كتبك.';
             } else {
-                empty.textContent = 'مفيش نتايج. جرّب كلمة تانية أو غيّر الفلتر.';
+                empty.textContent = 'لا توجد نتائج. جرّب كلمة أخرى أو غيّر التصفية.';
             }
             empty.hidden = false;
         } else {
@@ -313,7 +328,7 @@
         var total = state.books.length;
         var shown = books.length;
         var label = countLabel(total);
-        if (total && shown !== total) label += ' · ظاهر ' + shown;
+        if (total && shown !== total) label += ' · المعروض ' + shown;
         $('count').textContent = label;
     }
 
@@ -377,6 +392,7 @@
         $('saveBtn').textContent = book ? 'حفظ التعديل' : 'حفظ';
         $('fTitle').value = book ? book.title : '';
         $('fAuthor').value = book ? book.author : '';
+        $('fShelf').value = book ? book.shelf : '';
         $('fNote').value = book ? book.note : '';
         $('fDate').value = book ? book.addedAt : todayISO();
         $('formErr').hidden = true;
@@ -399,7 +415,7 @@
         var title = $('fTitle').value.trim();
         var err = $('formErr');
         if (!title) {
-            err.textContent = 'اكتب عنوان الكتاب الأول.';
+            err.textContent = 'اكتب عنوان الكتاب أولاً.';
             err.hidden = false;
             $('fTitle').focus();
             return;
@@ -408,6 +424,7 @@
         var data = {
             title: title,
             author: $('fAuthor').value.trim(),
+            shelf: $('fShelf').value.trim(),
             note: $('fNote').value,
             status: state.draftStatus,
             rating: state.draftRating,
@@ -420,6 +437,7 @@
                     var existing = state.books[i];
                     existing.title = data.title.slice(0, 300);
                     existing.author = data.author.slice(0, 200);
+                    existing.shelf = data.shelf.slice(0, 120);
                     existing.note = data.note.slice(0, 2000);
                     existing.status = data.status;
                     existing.rating = data.rating;
@@ -432,6 +450,7 @@
                 id: newId(),
                 title: data.title.slice(0, 300),
                 author: data.author.slice(0, 200),
+                shelf: data.shelf.slice(0, 120),
                 note: data.note.slice(0, 2000),
                 status: data.status,
                 rating: data.rating,
@@ -449,7 +468,7 @@
             $('search').value = '';
         }
         render();
-        toast(saved ? (wasNew ? 'الكتاب اتضاف' : 'اتحفظ التعديل') : 'الكتاب اتضاف، بس مش اتحفظ على الجهاز');
+        toast(saved ? (wasNew ? 'تمت إضافة الكتاب' : 'تم حفظ التعديل') : 'أُضيف الكتاب، لكنه لم يُحفظ على الجهاز');
     }
 
     /* ---------------- delete ---------------- */
@@ -461,10 +480,10 @@
         }
         if (!book) return;
         openDialog({
-            title: 'تمسح الكتاب؟',
-            text: '«' + book.title + '» هيتم مسحه من المكتبة.',
+            title: 'حذف الكتاب؟',
+            text: '«' + book.title + '» سيُحذف من المكتبة.',
             actions: [
-                { label: 'امسح', cls: 'btn danger', onClick: function () { doDelete(book.id); } },
+                { label: 'حذف', cls: 'btn danger', onClick: function () { doDelete(book.id); } },
                 { label: 'إلغاء', cls: 'btn', onClick: closeDialog }
             ]
         });
@@ -475,7 +494,7 @@
         persist();
         closeDialog();
         render();
-        toast('الكتاب اتمسح');
+        toast('تم حذف الكتاب');
     }
 
     /* ---------------- dialog ---------------- */
@@ -529,12 +548,12 @@
                 URL.revokeObjectURL(url);
             }, 4000);
             var msg = $('backupMsg');
-            msg.textContent = 'اتصدّر ' + countLabel(state.books.length) + ' في ملف ' + name + '.';
+            msg.textContent = 'تم تصدير ' + countLabel(state.books.length) + ' في ملف ' + name + '.';
             msg.hidden = false;
-            toast('النسخة الاحتياطية اتنزلت');
+            toast('تم تصدير النسخة الاحتياطية');
         } catch (err) {
             var msg2 = $('backupMsg');
-            msg2.textContent = 'مش قادر أعمل الملف على المتصفح ده. جرّب تفتح الصفحة على Chrome أو Safari.';
+            msg2.textContent = 'تعذّر إنشاء الملف في هذا المتصفح. جرّب فتح الصفحة في Chrome أو Safari.';
             msg2.hidden = false;
         }
     }
@@ -543,7 +562,7 @@
         var msg = $('backupMsg');
         var reader = new FileReader();
         reader.onerror = function () {
-            msg.textContent = 'مش قادر أقرا الملف ده.';
+            msg.textContent = 'تعذّرت قراءة الملف.';
             msg.hidden = false;
         };
         reader.onload = function () {
@@ -551,13 +570,13 @@
             try {
                 parsed = JSON.parse(String(reader.result));
             } catch (err) {
-                msg.textContent = 'الملف مش JSON صالح.';
+                msg.textContent = 'الملف ليس بصيغة JSON صحيحة.';
                 msg.hidden = false;
                 return;
             }
             var list = parsed && Array.isArray(parsed.books) ? parsed.books : (Array.isArray(parsed) ? parsed : null);
             if (!list) {
-                msg.textContent = 'الملف ده مش نسخة احتياطية من مكتبتي.';
+                msg.textContent = 'هذا الملف ليس نسخة احتياطية من مكتبتي.';
                 msg.hidden = false;
                 return;
             }
@@ -567,17 +586,17 @@
                 if (book) clean.push(book);
             }
             if (!clean.length) {
-                msg.textContent = 'الملف مفيهوش كتب صالحة.';
+                msg.textContent = 'لا يحتوي الملف على كتب صالحة.';
                 msg.hidden = false;
                 return;
             }
             state.pendingImport = clean;
             openDialog({
                 title: 'استيراد المكتبة',
-                text: 'الملف فيه ' + countLabel(clean.length) + '، ومكتبتك الحالية فيها ' + countLabel(state.books.length) + '.\n\n«استبدل» بيمسح الحالي ويحط اللي في الملف. «ضيف الجديد» بيسيب اللي عندك ويضيف الكتب اللي مش موجودة.',
+                text: 'الملف يحتوي على ' + countLabel(clean.length) + '، ومكتبتك الحالية تحتوي على ' + countLabel(state.books.length) + '.\n\n«استبدال الكل» يحذف مكتبتك الحالية ويستبدلها بما في الملف. «إضافة الجديدة» يُبقي كتبك ويضيف غير الموجود منها.',
                 actions: [
-                    { label: 'استبدل الكل', cls: 'btn danger', onClick: function () { applyImport('replace'); } },
-                    { label: 'ضيف الجديد', cls: 'btn primary', onClick: function () { applyImport('merge'); } },
+                    { label: 'استبدال الكل', cls: 'btn danger', onClick: function () { applyImport('replace'); } },
+                    { label: 'إضافة الجديدة', cls: 'btn primary', onClick: function () { applyImport('merge'); } },
                     { label: 'إلغاء', cls: 'btn', onClick: closeDialog }
                 ]
             });
@@ -615,12 +634,12 @@
         render();
         var msg = $('backupMsg');
         if (mode === 'replace') {
-            msg.textContent = saved ? 'المكتبة اتبدلت: ' + countLabel(state.books.length) + '.' : 'الاستيراد اتعمل في الذاكرة بس، مش اتحفظ على الجهاز.';
+            msg.textContent = saved ? 'تم استبدال المكتبة: ' + countLabel(state.books.length) + '.' : 'تم الاستيراد في الذاكرة فقط، ولم يُحفظ على الجهاز.';
         } else {
-            msg.textContent = saved ? 'اتضاف ' + countLabel(added) + ' جديد.' : 'الاستيراد اتعمل في الذاكرة بس، مش اتحفظ على الجهاز.';
+            msg.textContent = saved ? 'تمت إضافة ' + countLabel(added) + ' جديد.' : 'تم الاستيراد في الذاكرة فقط، ولم يُحفظ على الجهاز.';
         }
         msg.hidden = false;
-        toast(mode === 'replace' ? 'المكتبة اتبدلت' : 'اتضاف ' + added);
+        toast(mode === 'replace' ? 'تم استبدال المكتبة' : 'تم الاستيراد');
     }
 
     /* ---------------- wiring ---------------- */
@@ -657,7 +676,7 @@
         state.storageOK = storageAvailable();
         state.books = load();
         if (!state.storageOK) {
-            showStorageWarning('المتصفح ده مش مسموح له يخزن بيانات على الجهاز، أو التخزين مقفول (وضع التصفح المتخفي مثلاً). الكتب اللي هتضيفها هتفضل موجودة لحد ما تقفل الصفحة وبس — استخدم «صدّر مكتبتي» عشان تحفظها في ملف.');
+            showStorageWarning('هذا المتصفح لا يسمح بتخزين البيانات على الجهاز، أو أن التخزين معطّل (وضع التصفح الخاص مثلاً). الكتب التي تضيفها ستبقى حتى إغلاق الصفحة فقط — استخدم «تصدير المكتبة» لحفظها في ملف.');
         }
         bind();
         render();
