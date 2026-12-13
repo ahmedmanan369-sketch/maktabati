@@ -7,7 +7,7 @@
 <meta name="color-scheme" content="light dark">
 <meta name="theme-color" content="#fdfcfb" media="(prefers-color-scheme: light)">
 <meta name="theme-color" content="#191513" media="(prefers-color-scheme: dark)">
-<meta name="description" content="فهرس كتبك الشخصي: سجّل الكتب اللي عندك، وابحث فيها، وصدّر نسخة احتياطية. يعمل بدون إنترنت.">
+<meta name="description" content="فهرس كتبك الشخصي: سجّل كتبك، وابحث فيها، وصدّر نسخة احتياطية. يعمل دون إنترنت.">
 <link rel="manifest" href="./manifest.json">
 <link rel="icon" href="./icon-192.png" sizes="192x192">
 <link rel="apple-touch-icon" href="./icon-192.png">
@@ -25,14 +25,14 @@
             <h1 class="brand">مكتبتي</h1>
             <p class="count" id="count" role="status" aria-live="polite"></p>
         </div>
-        <button type="button" class="add-btn" id="openAdd">+ ضيف كتاب</button>
+        <button type="button" class="add-btn" id="openAdd">+ إضافة كتاب</button>
     </header>
 
     <p class="warn" id="storageWarn" hidden></p>
 
     <div class="tools">
-        <input class="search" id="search" type="search" inputmode="search" autocomplete="off" placeholder="دوّر باسم الكتاب أو المؤلف" aria-label="بحث في الكتب">
-        <div class="chips" id="chips" role="group" aria-label="فلتر الحالة"></div>
+        <input class="search" id="search" type="search" inputmode="search" autocomplete="off" placeholder="ابحث في العنوان أو المؤلف أو الرف" aria-label="البحث في الكتب">
+        <div class="chips" id="chips" role="group" aria-label="تصفية حسب الحالة"></div>
     </div>
 
     <ul class="list" id="list"></ul>
@@ -40,10 +40,10 @@
 
     <section class="backup" aria-labelledby="backupTitle">
         <h2 class="backup-title" id="backupTitle">النسخة الاحتياطية</h2>
-        <p class="backup-note">مكتبتك محفوظة على الجهاز ده بس، مفيش سيرفر. صدّر ملف JSON من وقت للتاني عشان متضيعش لو مسحت بيانات المتصفح أو غيّرت الموبايل.</p>
+        <p class="backup-note">مكتبتك محفوظة على هذا الجهاز فقط، ولا يوجد خادم. صدّر ملف JSON من وقت لآخر حتى لا تفقدها إذا حذفت بيانات المتصفح أو غيّرت الهاتف.</p>
         <div class="backup-actions">
-            <button type="button" class="btn primary" id="exportBtn">صدّر مكتبتي (ملف JSON)</button>
-            <button type="button" class="btn" id="importBtn">استورد ملف</button>
+            <button type="button" class="btn primary" id="exportBtn">تصدير المكتبة (ملف JSON)</button>
+            <button type="button" class="btn" id="importBtn">استيراد ملف</button>
             <input id="importFile" type="file" accept="application/json,.json" hidden>
         </div>
         <p class="backup-msg" id="backupMsg" hidden></p>
@@ -57,7 +57,7 @@
     <form class="sheet-panel" id="form" novalidate>
         <div class="sheet-head">
             <h2 id="formTitle">كتاب جديد</h2>
-            <button type="button" class="x" data-close="1" aria-label="اقفل">✕</button>
+            <button type="button" class="x" data-close="1" aria-label="إغلاق">✕</button>
         </div>
 
         <label class="field">
@@ -68,6 +68,11 @@
         <label class="field">
             <span class="label">المؤلف</span>
             <input id="fAuthor" type="text" autocomplete="off" enterkeyhint="next">
+        </label>
+
+        <label class="field">
+            <span class="label">الرف</span>
+            <input id="fShelf" type="text" autocomplete="off" enterkeyhint="next" placeholder="مثال: رف غرفة النوم، المكتب، الرف الثالث">
         </label>
 
         <div class="field">
@@ -82,7 +87,7 @@
 
         <label class="field">
             <span class="label">ملاحظة</span>
-            <textarea id="fNote" rows="3" placeholder="مثلاً: نسخة دار الشروق، مستعار من يوسف، الجزء التاني..."></textarea>
+            <textarea id="fNote" rows="3" placeholder="مثال: نسخة دار الشروق، مستعار من يوسف، الجزء الثاني…"></textarea>
         </label>
 
         <label class="field">
