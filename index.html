@@ -1,0 +1,115 @@
+<!doctype html>
+<html lang="ar" dir="rtl">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>مكتبتي</title>
+<meta name="color-scheme" content="light dark">
+<meta name="theme-color" content="#fdfcfb" media="(prefers-color-scheme: light)">
+<meta name="theme-color" content="#191513" media="(prefers-color-scheme: dark)">
+<meta name="description" content="فهرس كتبك الشخصي: سجّل الكتب اللي عندك، وابحث فيها، وصدّر نسخة احتياطية. يعمل بدون إنترنت.">
+<link rel="manifest" href="./manifest.json">
+<link rel="icon" href="./icon-192.png" sizes="192x192">
+<link rel="apple-touch-icon" href="./icon-192.png">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-title" content="مكتبتي">
+<meta name="apple-mobile-web-app-status-bar-style" content="default">
+<meta name="mobile-web-app-capable" content="yes">
+<link rel="stylesheet" href="./app.css">
+</head>
+<body>
+<main class="app">
+
+    <header class="head">
+        <div class="head-text">
+            <h1 class="brand">مكتبتي</h1>
+            <p class="count" id="count" role="status" aria-live="polite"></p>
+        </div>
+        <button type="button" class="add-btn" id="openAdd">+ ضيف كتاب</button>
+    </header>
+
+    <p class="warn" id="storageWarn" hidden></p>
+
+    <div class="tools">
+        <input class="search" id="search" type="search" inputmode="search" autocomplete="off" placeholder="دوّر باسم الكتاب أو المؤلف" aria-label="بحث في الكتب">
+        <div class="chips" id="chips" role="group" aria-label="فلتر الحالة"></div>
+    </div>
+
+    <ul class="list" id="list"></ul>
+    <p class="empty" id="empty" hidden></p>
+
+    <section class="backup" aria-labelledby="backupTitle">
+        <h2 class="backup-title" id="backupTitle">النسخة الاحتياطية</h2>
+        <p class="backup-note">مكتبتك محفوظة على الجهاز ده بس، مفيش سيرفر. صدّر ملف JSON من وقت للتاني عشان متضيعش لو مسحت بيانات المتصفح أو غيّرت الموبايل.</p>
+        <div class="backup-actions">
+            <button type="button" class="btn primary" id="exportBtn">صدّر مكتبتي (ملف JSON)</button>
+            <button type="button" class="btn" id="importBtn">استورد ملف</button>
+            <input id="importFile" type="file" accept="application/json,.json" hidden>
+        </div>
+        <p class="backup-msg" id="backupMsg" hidden></p>
+    </section>
+
+    <p class="foot">البيانات محفوظة على جهازك فقط. النسخة الاحتياطية مسؤوليتك: صدّر الملف بانتظام.</p>
+</main>
+
+<div class="sheet" id="sheet" hidden>
+    <div class="sheet-backdrop" data-close="1"></div>
+    <form class="sheet-panel" id="form" novalidate>
+        <div class="sheet-head">
+            <h2 id="formTitle">كتاب جديد</h2>
+            <button type="button" class="x" data-close="1" aria-label="اقفل">✕</button>
+        </div>
+
+        <label class="field">
+            <span class="label">العنوان <b class="req">*</b></span>
+            <input id="fTitle" type="text" autocomplete="off" enterkeyhint="next" required>
+        </label>
+
+        <label class="field">
+            <span class="label">المؤلف</span>
+            <input id="fAuthor" type="text" autocomplete="off" enterkeyhint="next">
+        </label>
+
+        <div class="field">
+            <span class="label">الحالة</span>
+            <div class="seg" id="fStatus" role="group" aria-label="حالة الكتاب"></div>
+        </div>
+
+        <div class="field">
+            <span class="label">التقييم</span>
+            <div class="stars" id="fStars" role="group" aria-label="تقييم الكتاب"></div>
+        </div>
+
+        <label class="field">
+            <span class="label">ملاحظة</span>
+            <textarea id="fNote" rows="3" placeholder="مثلاً: نسخة دار الشروق، مستعار من يوسف، الجزء التاني..."></textarea>
+        </label>
+
+        <label class="field">
+            <span class="label">تاريخ الإضافة</span>
+            <input id="fDate" type="date">
+        </label>
+
+        <p class="form-err" id="formErr" hidden></p>
+
+        <div class="sheet-actions">
+            <button type="submit" class="btn primary" id="saveBtn">حفظ</button>
+            <button type="button" class="btn" data-close="1">إلغاء</button>
+        </div>
+    </form>
+</div>
+
+<div class="sheet" id="dialog" hidden>
+    <div class="sheet-backdrop" data-dlg="cancel"></div>
+    <div class="sheet-panel narrow" role="dialog" aria-modal="true" aria-labelledby="dlgTitle">
+        <h2 id="dlgTitle"></h2>
+        <p class="dlg-text" id="dlgText"></p>
+        <div class="sheet-actions" id="dlgActions"></div>
+    </div>
+</div>
+
+<p class="toast" id="toast" hidden></p>
+
+<script src="./app.js"></script>
+</body>
+</html>
