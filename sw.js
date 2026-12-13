@@ -1,6 +1,6 @@
 /* Bump CACHE on every deploy: assets are cache-first, so a new name is what
    makes an installed copy pick up the new files. */
-var CACHE = 'maktabati-v2';
+var CACHE = 'maktabati-v3';
 var ASSETS = [
     './',
     './index.html',
