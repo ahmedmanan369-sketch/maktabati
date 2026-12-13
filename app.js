@@ -83,6 +83,14 @@
         return n + ' كتاباً';
     }
 
+    /* صيغة تُستعمل داخل الجملة بعد فعل أو حرف جر */
+    function countObj(n) {
+        if (n === 1) return 'كتاب واحد';
+        if (n === 2) return 'كتابين';
+        if (n <= 10) return n + ' كتب';
+        return n + ' كتاباً';
+    }
+
     function fmtDate(iso) {
         if (!isISODate(iso)) return '';
         var d = new Date(iso + 'T00:00:00');
@@ -548,7 +556,7 @@
                 URL.revokeObjectURL(url);
             }, 4000);
             var msg = $('backupMsg');
-            msg.textContent = 'تم تصدير ' + countLabel(state.books.length) + ' في ملف ' + name + '.';
+            msg.textContent = 'تم تصدير ' + countObj(state.books.length) + ' في ملف ' + name + '.';
             msg.hidden = false;
             toast('تم تصدير النسخة الاحتياطية');
         } catch (err) {
@@ -593,7 +601,7 @@
             state.pendingImport = clean;
             openDialog({
                 title: 'استيراد المكتبة',
-                text: 'الملف يحتوي على ' + countLabel(clean.length) + '، ومكتبتك الحالية تحتوي على ' + countLabel(state.books.length) + '.\n\n«استبدال الكل» يحذف مكتبتك الحالية ويستبدلها بما في الملف. «إضافة الجديدة» يُبقي كتبك ويضيف غير الموجود منها.',
+                text: 'الملف يحتوي على ' + countObj(clean.length) + '، ومكتبتك الحالية تحتوي على ' + countObj(state.books.length) + '.\n\n«استبدال الكل» يحذف مكتبتك الحالية ويستبدلها بما في الملف. «إضافة الجديدة» يُبقي كتبك ويضيف غير الموجود منها.',
                 actions: [
                     { label: 'استبدال الكل', cls: 'btn danger', onClick: function () { applyImport('replace'); } },
                     { label: 'إضافة الجديدة', cls: 'btn primary', onClick: function () { applyImport('merge'); } },
@@ -634,9 +642,9 @@
         render();
         var msg = $('backupMsg');
         if (mode === 'replace') {
-            msg.textContent = saved ? 'تم استبدال المكتبة: ' + countLabel(state.books.length) + '.' : 'تم الاستيراد في الذاكرة فقط، ولم يُحفظ على الجهاز.';
+            msg.textContent = saved ? 'تم استبدال المكتبة، وأصبحت تحتوي على ' + countObj(state.books.length) + '.' : 'تم الاستيراد في الذاكرة فقط، ولم يُحفظ على الجهاز.';
         } else {
-            msg.textContent = saved ? 'تمت إضافة ' + countLabel(added) + ' جديد.' : 'تم الاستيراد في الذاكرة فقط، ولم يُحفظ على الجهاز.';
+            msg.textContent = saved ? 'تمت إضافة ' + countObj(added) + ' من الملف.' : 'تم الاستيراد في الذاكرة فقط، ولم يُحفظ على الجهاز.';
         }
         msg.hidden = false;
         toast(mode === 'replace' ? 'تم استبدال المكتبة' : 'تم الاستيراد');
