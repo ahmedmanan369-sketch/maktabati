@@ -419,7 +419,7 @@
             } else if (state.query.trim()) {
                 emptyText.textContent = 'لا توجد نتائج مطابقة لبحثك.';
             } else {
-                emptyText.textContent = 'لا توجد كتب في هذه الحالة.';
+                emptyText.textContent = 'لا كتب في «' + statusLabel(state.filter) + '» بعد.';
             }
             empty.hidden = false;
         } else {
