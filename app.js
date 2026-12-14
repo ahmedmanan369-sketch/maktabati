@@ -929,7 +929,7 @@
         } catch (err) {
             label = raw;
         }
-        node.textContent = 'آخر نسخة تلقائية: ' + label + '.';
+        node.textContent = 'آخر محاولة نسخة تلقائية: ' + label + '. تحقّق من مجلد التنزيلات.';
     }
 
     function runAutoBackup() {
