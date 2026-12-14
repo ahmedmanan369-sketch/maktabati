@@ -483,6 +483,7 @@ button:focus-visible, [role="button"]:focus-visible, input:focus-visible, textar
     margin-top: 4px;
     padding: 10px 0 calc(10px + env(safe-area-inset-bottom));
     background: var(--page);
+    border-top: 1px solid var(--hairline);
     box-shadow: 0 -12px 16px -10px rgba(77, 53, 51, 0.2);
 }
 .sheet-actions .btn { flex: 1 1 0; }
