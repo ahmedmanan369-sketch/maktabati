@@ -3,6 +3,7 @@
     'use strict';
 
     var STORE_KEY = 'maktabati.v1';
+    var BROKEN_KEY = 'maktabati.v1.broken';
     var STATUSES = [
         { id: 'own', label: 'عندي' },
         { id: 'reading', label: 'بقرأ' },
@@ -22,6 +23,8 @@
         storageOK: true,
         pendingImport: null
     };
+    var lastFocus = null;
+    var searchTimer = null;
 
     /* ---------------- helpers ---------------- */
 
@@ -45,6 +48,10 @@
         if (!isFinite(n) || n < 0) return 0;
         if (n > 5) return 5;
         return n;
+    }
+
+    function clean(value, max) {
+        return typeof value === 'string' ? value.replace(/\s+/g, ' ').trim().slice(0, max) : '';
     }
 
     function statusLabel(id) {
@@ -76,6 +83,12 @@
             .toLowerCase();
     }
 
+    function searchTokens(query) {
+        var q = norm(query);
+        return q ? q.split(' ').filter(Boolean) : [];
+    }
+
+    /* صيغة تُستعمل وحدها (في سطر العدّ) */
     function countLabel(n) {
         if (n === 0) return 'مكتبتك فارغة';
         if (n === 1) return 'كتاب واحد';
@@ -86,10 +99,19 @@
 
     /* صيغة تُستعمل داخل الجملة بعد فعل أو حرف جر */
     function countObj(n) {
+        if (n === 0) return 'لا كتب';
         if (n === 1) return 'كتاب واحد';
         if (n === 2) return 'كتابين';
         if (n <= 10) return n + ' كتب';
         return n + ' كتاباً';
+    }
+
+    /* صيغة تُستعمل مع كلمة «سطر» */
+    function lineLabel(n) {
+        if (n === 1) return 'سطر واحد';
+        if (n === 2) return 'سطران';
+        if (n <= 10) return n + ' سطور';
+        return n + ' سطراً';
     }
 
     function fmtDate(iso) {
@@ -138,14 +160,15 @@
 
     function sanitizeBook(raw) {
         if (!raw || typeof raw !== 'object') return null;
-        var title = typeof raw.title === 'string' ? raw.title.trim() : '';
+        var title = clean(raw.title, 300);
         if (!title) return null;
         return {
-            id: typeof raw.id === 'string' && raw.id ? raw.id : newId(),
-            title: title.slice(0, 300),
-            author: typeof raw.author === 'string' ? raw.author.trim().slice(0, 200) : '',
-            shelf: typeof raw.shelf === 'string' ? raw.shelf.trim().slice(0, 120) : '',
-            note: typeof raw.note === 'string' ? raw.note.slice(0, 2000) : '',
+            id: typeof raw.id === 'string' && raw.id ? raw.id.slice(0, 64) : newId(),
+            title: title,
+            author: clean(raw.author, 200),
+            shelf: clean(raw.shelf, 120),
+            person: clean(raw.person, 120),
+            note: typeof raw.note === 'string' ? raw.note.trim().slice(0, 2000) : '',
             status: isStatus(raw.status) ? raw.status : 'own',
             rating: clampRating(raw.rating),
             addedAt: isISODate(raw.addedAt) ? raw.addedAt : todayISO(),
@@ -167,7 +190,11 @@
         try {
             parsed = JSON.parse(raw);
         } catch (err) {
-            console.warn('مكتبتي: البيانات المحفوظة غير مقروءة', err);
+            /* لا نمحو بيانات غير مقروءة: نحتفظ بنسخة منها قبل أي حفظ جديد */
+            try {
+                window.localStorage.setItem(BROKEN_KEY, raw);
+            } catch (e2) { /* لا مساحة، لا شيء نفعله */ }
+            showStorageWarning('البيانات المحفوظة على هذا الجهاز غير مقروءة، فلم تُعرض مكتبتك. لم يُحذف شيء: النسخة الأصلية باقية في المتصفح باسم ' + BROKEN_KEY + '. إن كانت لديك نسخة احتياطية فاستوردها من الأسفل.');
             return [];
         }
         var list = parsed && Array.isArray(parsed.books) ? parsed.books : [];
@@ -201,13 +228,15 @@
     /* ---------------- rendering ---------------- */
 
     function visibleBooks() {
-        var q = norm(state.query);
+        var tokens = searchTokens(state.query);
         var out = state.books.filter(function (book) {
             if (state.filter !== 'all' && book.status !== state.filter) return false;
-            if (!q) return true;
-            return norm(book.title).indexOf(q) !== -1 ||
-                norm(book.author).indexOf(q) !== -1 ||
-                norm(book.shelf).indexOf(q) !== -1;
+            if (!tokens.length) return true;
+            var hay = norm(book.title) + ' ' + norm(book.author) + ' ' + norm(book.shelf) + ' ' + norm(book.person);
+            for (var i = 0; i < tokens.length; i++) {
+                if (hay.indexOf(tokens[i]) === -1) return false;
+            }
+            return true;
         });
         out.sort(function (a, b) {
             if (a.addedAt !== b.addedAt) return a.addedAt < b.addedAt ? 1 : -1;
@@ -235,14 +264,32 @@
         });
     }
 
+    function detailLine(className, label, value) {
+        var line = document.createElement('p');
+        line.className = 'detail ' + className;
+        var name = document.createElement('span');
+        name.className = 'detail-label';
+        name.textContent = label;
+        line.appendChild(name);
+        line.appendChild(document.createTextNode(' ' + value));
+        return line;
+    }
+
+    function personLabel(status) {
+        if (status === 'borrowed') return 'مِن:';
+        if (status === 'lent') return 'إلى:';
+        return 'الشخص:';
+    }
+
     function bookCard(book) {
         var li = document.createElement('li');
         li.className = 'card';
         li.setAttribute('data-id', book.id);
 
-        var main = document.createElement('button');
-        main.type = 'button';
+        var main = document.createElement('div');
         main.className = 'card-main';
+        main.setAttribute('role', 'button');
+        main.setAttribute('tabindex', '0');
         main.setAttribute('aria-label', 'تعديل ' + book.title);
 
         var top = document.createElement('div');
@@ -267,16 +314,8 @@
             main.appendChild(author);
         }
 
-        if (book.shelf) {
-            var shelf = document.createElement('p');
-            shelf.className = 'shelf';
-            var shelfLabel = document.createElement('span');
-            shelfLabel.className = 'shelf-label';
-            shelfLabel.textContent = 'الرف:';
-            shelf.appendChild(shelfLabel);
-            shelf.appendChild(document.createTextNode(' ' + book.shelf));
-            main.appendChild(shelf);
-        }
+        if (book.shelf) main.appendChild(detailLine('shelf', 'الرف:', book.shelf));
+        if (book.person) main.appendChild(detailLine('person', personLabel(book.status), book.person));
 
         var meta = document.createElement('div');
         meta.className = 'meta';
@@ -301,6 +340,12 @@
         }
 
         main.addEventListener('click', function () { openEditor(book.id); });
+        main.addEventListener('keydown', function (event) {
+            if (event.key === 'Enter' || event.key === ' ' || event.key === 'Spacebar') {
+                event.preventDefault();
+                openEditor(book.id);
+            }
+        });
 
         var del = document.createElement('button');
         del.type = 'button';
@@ -323,8 +368,10 @@
         if (!books.length) {
             if (!state.books.length) {
                 empty.textContent = 'لا توجد كتب بعد. اضغط «+ إضافة كتاب» وابدأ بتسجيل كتبك.';
+            } else if (state.query.trim()) {
+                empty.textContent = 'لا توجد نتائج مطابقة لبحثك.';
             } else {
-                empty.textContent = 'لا توجد نتائج. جرّب كلمة أخرى أو غيّر التصفية.';
+                empty.textContent = 'لا توجد كتب في هذه الحالة.';
             }
             empty.hidden = false;
         } else {
@@ -385,8 +432,14 @@
         }
     }
 
+    function setInert(on) {
+        var main = document.querySelector('main.app');
+        if (main && 'inert' in main) main.inert = on;
+    }
+
     function openEditor(id) {
         clearToast();
+        lastFocus = document.activeElement;
         var book = null;
         if (id) {
             for (var i = 0; i < state.books.length; i++) {
@@ -402,6 +455,7 @@
         $('fTitle').value = book ? book.title : '';
         $('fAuthor').value = book ? book.author : '';
         $('fShelf').value = book ? book.shelf : '';
+        $('fPerson').value = book ? book.person : '';
         $('fNote').value = book ? book.note : '';
         $('fDate').value = book ? book.addedAt : todayISO();
         $('formErr').hidden = true;
@@ -409,19 +463,26 @@
         buildStars();
 
         $('sheet').hidden = false;
+        setInert(true);
         document.body.style.overflow = 'hidden';
         setTimeout(function () { $('fTitle').focus(); }, 60);
     }
 
     function closeEditor() {
         $('sheet').hidden = true;
+        setInert(false);
         document.body.style.overflow = '';
         state.editingId = null;
+        var target = lastFocus && lastFocus !== document.body && document.contains(lastFocus) ? lastFocus : $('openAdd');
+        lastFocus = null;
+        if (target && target.focus) {
+            try { target.focus(); } catch (err) { /* لا شيء */ }
+        }
     }
 
     function saveEditor(event) {
         event.preventDefault();
-        var title = $('fTitle').value.trim();
+        var title = clean($('fTitle').value, 300);
         var err = $('formErr');
         if (!title) {
             err.textContent = 'اكتب عنوان الكتاب أولاً.';
@@ -432,9 +493,10 @@
         var date = $('fDate').value;
         var data = {
             title: title,
-            author: $('fAuthor').value.trim(),
-            shelf: $('fShelf').value.trim(),
-            note: $('fNote').value,
+            author: clean($('fAuthor').value, 200),
+            shelf: clean($('fShelf').value, 120),
+            person: clean($('fPerson').value, 120),
+            note: $('fNote').value.trim().slice(0, 2000),
             status: state.draftStatus,
             rating: state.draftRating,
             addedAt: isISODate(date) ? date : todayISO()
@@ -444,10 +506,11 @@
             for (var i = 0; i < state.books.length; i++) {
                 if (state.books[i].id === state.editingId) {
                     var existing = state.books[i];
-                    existing.title = data.title.slice(0, 300);
-                    existing.author = data.author.slice(0, 200);
-                    existing.shelf = data.shelf.slice(0, 120);
-                    existing.note = data.note.slice(0, 2000);
+                    existing.title = data.title;
+                    existing.author = data.author;
+                    existing.shelf = data.shelf;
+                    existing.person = data.person;
+                    existing.note = data.note;
                     existing.status = data.status;
                     existing.rating = data.rating;
                     existing.addedAt = data.addedAt;
@@ -457,10 +520,11 @@
         } else {
             state.books.push({
                 id: newId(),
-                title: data.title.slice(0, 300),
-                author: data.author.slice(0, 200),
-                shelf: data.shelf.slice(0, 120),
-                note: data.note.slice(0, 2000),
+                title: data.title,
+                author: data.author,
+                shelf: data.shelf,
+                person: data.person,
+                note: data.note,
                 status: data.status,
                 rating: data.rating,
                 addedAt: data.addedAt,
@@ -475,8 +539,11 @@
             state.query = '';
             state.filter = 'all';
             $('search').value = '';
+            render();
+            try { window.scrollTo({ top: 0, behavior: 'smooth' }); } catch (err2) { window.scrollTo(0, 0); }
+        } else {
+            render();
         }
-        render();
         toast(saved ? (wasNew ? 'تمت إضافة الكتاب' : 'تم حفظ التعديل') : 'أُضيف الكتاب، لكنه لم يُحفظ على الجهاز');
     }
 
@@ -493,7 +560,7 @@
             text: '«' + book.title + '» سيُحذف من المكتبة.',
             actions: [
                 { label: 'حذف', cls: 'btn danger', onClick: function () { doDelete(book.id); } },
-                { label: 'إلغاء', cls: 'btn', onClick: closeDialog }
+                { label: 'إلغاء', cls: 'btn', onClick: closeDialog, autofocus: true }
             ]
         });
     }
@@ -510,10 +577,12 @@
 
     function openDialog(options) {
         clearToast();
+        lastFocus = document.activeElement;
         $('dlgTitle').textContent = options.title;
         $('dlgText').textContent = options.text || '';
         var wrap = $('dlgActions');
         wrap.textContent = '';
+        var focusTarget = null;
         options.actions.forEach(function (action) {
             var button = document.createElement('button');
             button.type = 'button';
@@ -521,15 +590,25 @@
             button.textContent = action.label;
             button.addEventListener('click', action.onClick);
             wrap.appendChild(button);
+            if (action.autofocus) focusTarget = button;
         });
         $('dialog').hidden = false;
+        setInert(true);
         document.body.style.overflow = 'hidden';
+        if (!focusTarget) focusTarget = wrap.lastChild;
+        setTimeout(function () { if (focusTarget && focusTarget.focus) focusTarget.focus(); }, 60);
     }
 
     function closeDialog() {
         $('dialog').hidden = true;
+        setInert(false);
         document.body.style.overflow = $('sheet').hidden ? '' : 'hidden';
         state.pendingImport = null;
+        var target = lastFocus && lastFocus !== document.body && document.contains(lastFocus) ? lastFocus : $('exportBtn');
+        lastFocus = null;
+        if (target && target.focus) {
+            try { target.focus(); } catch (err) { /* لا شيء */ }
+        }
     }
 
     /* ---------------- export / import ---------------- */
@@ -543,6 +622,7 @@
         };
         var json = JSON.stringify(payload, null, 2);
         var name = 'maktabati-' + todayISO() + '.json';
+        var msg = $('backupMsg');
         try {
             var blob = new Blob([json], { type: 'application/json' });
             var url = URL.createObjectURL(blob);
@@ -553,22 +633,27 @@
             document.body.appendChild(link);
             link.click();
             setTimeout(function () {
-                document.body.removeChild(link);
+                if (link.parentNode) document.body.removeChild(link);
                 URL.revokeObjectURL(url);
             }, 4000);
-            var msg = $('backupMsg');
-            msg.textContent = 'تم تصدير ' + countObj(state.books.length) + ' في ملف ' + name + '.';
+            msg.textContent = state.books.length
+                ? 'تم تصدير ' + countObj(state.books.length) + ' في ملف ' + name + '.'
+                : 'مكتبتك فارغة، لكن أُنشئ ملف نسخة احتياطية فارغ باسم ' + name + '.';
             msg.hidden = false;
             toast('تم تصدير النسخة الاحتياطية');
         } catch (err) {
-            var msg2 = $('backupMsg');
-            msg2.textContent = 'تعذّر إنشاء الملف في هذا المتصفح. جرّب فتح الصفحة في Chrome أو Safari.';
-            msg2.hidden = false;
+            msg.textContent = 'تعذّر إنشاء الملف في هذا المتصفح. جرّب فتح الصفحة في Chrome أو Safari.';
+            msg.hidden = false;
         }
     }
 
     function readImport(file) {
         var msg = $('backupMsg');
+        if (file.size > 8 * 1024 * 1024) {
+            msg.textContent = 'الملف أكبر من أن يكون نسخة احتياطية من مكتبة.';
+            msg.hidden = false;
+            return;
+        }
         var reader = new FileReader();
         reader.onerror = function () {
             msg.textContent = 'تعذّرت قراءة الملف.';
@@ -589,20 +674,24 @@
                 msg.hidden = false;
                 return;
             }
-            var clean = [];
+            var cleanBooks = [];
+            var skipped = 0;
             for (var i = 0; i < list.length; i++) {
                 var book = sanitizeBook(list[i]);
-                if (book) clean.push(book);
+                if (book) cleanBooks.push(book);
+                else skipped++;
             }
-            if (!clean.length) {
+            if (!cleanBooks.length) {
                 msg.textContent = 'لا يحتوي الملف على كتب صالحة.';
                 msg.hidden = false;
                 return;
             }
-            state.pendingImport = clean;
+            state.pendingImport = cleanBooks;
+            var skippedNote = skipped ? '\n\nوسيُتجاهل ' + lineLabel(skipped) + ' في الملف بلا عنوان صالح.' : '';
             openDialog({
                 title: 'استيراد المكتبة',
-                text: 'الملف يحتوي على ' + countObj(clean.length) + '، ومكتبتك الحالية تحتوي على ' + countObj(state.books.length) + '.\n\n«استبدال الكل» يحذف مكتبتك الحالية ويستبدلها بما في الملف. «إضافة الجديدة» يُبقي كتبك ويضيف غير الموجود منها.',
+                text: 'الملف يحتوي على ' + countObj(cleanBooks.length) + '، ومكتبتك الحالية تحتوي على ' + countObj(state.books.length) + '.' + skippedNote +
+                    '\n\n«استبدال الكل» يحذف مكتبتك الحالية ويستبدلها بما في الملف. «إضافة الجديدة» يُبقي كتبك ويضيف غير الموجود منها.',
                 actions: [
                     { label: 'استبدال الكل', cls: 'btn danger', onClick: function () { applyImport('replace'); } },
                     { label: 'إضافة الجديدة', cls: 'btn primary', onClick: function () { applyImport('merge'); } },
@@ -629,9 +718,7 @@
             incoming.forEach(function (book) {
                 var key = norm(book.title) + '|' + norm(book.author);
                 if (byId[book.id] || byKey[key]) return;
-                if (!byId[book.id]) {
-                    book.id = newId();
-                }
+                if (byId[book.id]) book.id = newId();
                 state.books.push(book);
                 byId[book.id] = true;
                 byKey[key] = true;
@@ -642,23 +729,39 @@
         closeDialog();
         render();
         var msg = $('backupMsg');
-        if (mode === 'replace') {
-            msg.textContent = saved ? 'تم استبدال المكتبة، وأصبحت تحتوي على ' + countObj(state.books.length) + '.' : 'تم الاستيراد في الذاكرة فقط، ولم يُحفظ على الجهاز.';
+        if (!saved) {
+            msg.textContent = 'تم الاستيراد في الذاكرة فقط، ولم يُحفظ على الجهاز.';
+        } else if (mode === 'replace') {
+            msg.textContent = 'تم استبدال المكتبة، وأصبحت تحتوي على ' + countObj(state.books.length) + '.';
+        } else if (added === 0) {
+            msg.textContent = 'كل الكتب في الملف موجودة عندك بالفعل، ولم يُضف شيء.';
         } else {
-            msg.textContent = saved ? 'تمت إضافة ' + countObj(added) + ' من الملف.' : 'تم الاستيراد في الذاكرة فقط، ولم يُحفظ على الجهاز.';
+            msg.textContent = 'تمت إضافة ' + countObj(added) + ' من الملف.';
         }
         msg.hidden = false;
-        toast(mode === 'replace' ? 'تم استبدال المكتبة' : 'تم الاستيراد');
+        toast(mode === 'replace' ? 'تم استبدال المكتبة' : (added === 0 ? 'لم يُضف شيء' : 'تم الاستيراد'));
     }
 
     /* ---------------- wiring ---------------- */
+
+    function moveOnEnter(input, next) {
+        input.addEventListener('keydown', function (event) {
+            if (event.key !== 'Enter') return;
+            event.preventDefault();
+            if (next) next.focus();
+        });
+    }
 
     function bind() {
         $('openAdd').addEventListener('click', function () { openEditor(null); });
         $('form').addEventListener('submit', saveEditor);
         $('search').addEventListener('input', function (event) {
-            state.query = event.target.value;
-            renderList();
+            var value = event.target.value;
+            if (searchTimer) clearTimeout(searchTimer);
+            searchTimer = setTimeout(function () {
+                state.query = value;
+                renderList();
+            }, 120);
         });
         $('exportBtn').addEventListener('click', exportLibrary);
         $('importBtn').addEventListener('click', function () { $('importFile').click(); });
@@ -667,6 +770,10 @@
             if (file) readImport(file);
             event.target.value = '';
         });
+
+        moveOnEnter($('fTitle'), $('fAuthor'));
+        moveOnEnter($('fAuthor'), $('fShelf'));
+        moveOnEnter($('fShelf'), $('fPerson'));
 
         Array.prototype.forEach.call(document.querySelectorAll('[data-close]'), function (node) {
             node.addEventListener('click', closeEditor);
