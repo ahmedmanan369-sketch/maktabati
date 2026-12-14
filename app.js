@@ -4,6 +4,9 @@
 
     var STORE_KEY = 'maktabati.v1';
     var BROKEN_KEY = 'maktabati.v1.broken';
+    var SNAP_KEY = 'maktabati.snapshots';
+    var SNAP_MAX = 3;
+    var SCHEMA = 2;
     var STATUSES = [
         { id: 'own', label: 'عندي' },
         { id: 'reading', label: 'بقرأ' },
@@ -137,12 +140,28 @@
         $('toast').hidden = true;
     }
 
-    function toast(message) {
+    function toast(message, action) {
         var node = $('toast');
-        node.textContent = message;
+        node.textContent = '';
+        node.className = action ? 'toast has-action' : 'toast';
+        var text = document.createElement('span');
+        text.textContent = message;
+        node.appendChild(text);
+        if (action) {
+            var button = document.createElement('button');
+            button.type = 'button';
+            button.className = 'undo';
+            button.textContent = action.label;
+            button.setAttribute('aria-label', action.ariaLabel || action.label);
+            button.addEventListener('click', function () {
+                clearToast();
+                action.onClick();
+            });
+            node.appendChild(button);
+        }
         node.hidden = false;
         if (toastTimer) clearTimeout(toastTimer);
-        toastTimer = setTimeout(function () { node.hidden = true; }, 2600);
+        toastTimer = setTimeout(function () { node.hidden = true; }, action ? 6000 : 2600);
     }
 
     /* ---------------- storage ---------------- */
@@ -208,13 +227,13 @@
 
     function persist() {
         if (!state.storageOK) return false;
-        var payload = { app: 'maktabati', version: 1, savedAt: new Date().toISOString(), books: state.books };
+        var payload = { app: 'maktabati', version: SCHEMA, savedAt: new Date().toISOString(), books: state.books };
         try {
             window.localStorage.setItem(STORE_KEY, JSON.stringify(payload));
             return true;
         } catch (err) {
             state.storageOK = false;
-            showStorageWarning('رفض المتصفح حفظ البيانات (قد تكون المساحة ممتلئة أو أنك في وضع التصفح الخاص). الكتب التي تضيفها لن تبقى بعد إغلاق الصفحة — صدّر نسخة احتياطية الآن.');
+            showStorageWarning('رفض المتصفح حفظ البيانات (قد تكون المساحة ممتلئة أو أنك في وضع التصفح الخاص). الكتب التي تضيفها لن تبقى بعد إغلاق الصفحة، فصدّر نسخة احتياطية الآن.');
             return false;
         }
     }
@@ -227,6 +246,11 @@
 
     /* ---------------- rendering ---------------- */
 
+    function byNewest(a, b) {
+        if (a.addedAt !== b.addedAt) return a.addedAt < b.addedAt ? 1 : -1;
+        return (b.createdAt || 0) - (a.createdAt || 0);
+    }
+
     function visibleBooks() {
         var tokens = searchTokens(state.query);
         var out = state.books.filter(function (book) {
@@ -238,10 +262,7 @@
             }
             return true;
         });
-        out.sort(function (a, b) {
-            if (a.addedAt !== b.addedAt) return a.addedAt < b.addedAt ? 1 : -1;
-            return (b.createdAt || 0) - (a.createdAt || 0);
-        });
+        out.sort(byNewest);
         return out;
     }
 
@@ -258,7 +279,7 @@
             button.addEventListener('click', function () {
                 state.filter = option.id;
                 renderChips();
-                renderList();
+                renderList(false);
             });
             wrap.appendChild(button);
         });
@@ -303,8 +324,20 @@
         pill.className = 'pill ' + book.status;
         pill.textContent = statusLabel(book.status);
 
+        var del = document.createElement('button');
+        del.type = 'button';
+        del.className = 'del';
+        del.setAttribute('aria-label', 'حذف ' + book.title);
+        del.innerHTML = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><path d="M4 7h16"/><path d="M9.5 7V4.6h5V7"/><path d="M6.6 7l.9 12.4h9l.9-12.4"/><path d="M10.2 11v5.2M13.8 11v5.2"/></svg>';
+        del.addEventListener('click', function (event) {
+            event.stopPropagation();
+            askDelete(book.id);
+        });
+        del.addEventListener('keydown', function (event) { event.stopPropagation(); });
+
         top.appendChild(title);
         top.appendChild(pill);
+        top.appendChild(del);
         main.appendChild(top);
 
         if (book.author) {
@@ -347,38 +380,50 @@
             }
         });
 
-        var del = document.createElement('button');
-        del.type = 'button';
-        del.className = 'del';
-        del.setAttribute('aria-label', 'حذف ' + book.title);
-        del.innerHTML = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><path d="M4 7h16"/><path d="M9.5 7V4.6h5V7"/><path d="M6.6 7l.9 12.4h9l.9-12.4"/><path d="M10.2 11v5.2M13.8 11v5.2"/></svg>';
-        del.addEventListener('click', function () { askDelete(book.id); });
-
         li.appendChild(main);
-        li.appendChild(del);
         return li;
     }
 
-    function renderList() {
+    var cardsById = {};
+
+    function buildCards() {
         var list = $('list');
-        var empty = $('empty');
-        var books = visibleBooks();
         list.textContent = '';
+        cardsById = {};
+        var frag = document.createDocumentFragment();
+        state.books.slice().sort(byNewest).forEach(function (book) {
+            var node = bookCard(book);
+            cardsById[book.id] = node;
+            frag.appendChild(node);
+        });
+        list.appendChild(frag);
+    }
+
+    function renderList(rebuild) {
+        var empty = $('empty');
+        var emptyText = $('emptyText');
+        var books = visibleBooks();
+        var visible = {};
+        books.forEach(function (book) { visible[book.id] = true; });
+
+        if (rebuild || Object.keys(cardsById).length !== state.books.length) {
+            buildCards();
+        }
+        Object.keys(cardsById).forEach(function (id) {
+            cardsById[id].hidden = !visible[id];
+        });
 
         if (!books.length) {
             if (!state.books.length) {
-                empty.textContent = 'لا توجد كتب بعد. اضغط «+ إضافة كتاب» وابدأ بتسجيل كتبك.';
+                emptyText.textContent = 'لا توجد كتب بعد. اضغط «+ إضافة كتاب» وابدأ بتسجيل كتبك.';
             } else if (state.query.trim()) {
-                empty.textContent = 'لا توجد نتائج مطابقة لبحثك.';
+                emptyText.textContent = 'لا توجد نتائج مطابقة لبحثك.';
             } else {
-                empty.textContent = 'لا توجد كتب في هذه الحالة.';
+                emptyText.textContent = 'لا توجد كتب في هذه الحالة.';
             }
             empty.hidden = false;
         } else {
             empty.hidden = true;
-            var frag = document.createDocumentFragment();
-            books.forEach(function (book) { frag.appendChild(bookCard(book)); });
-            list.appendChild(frag);
         }
 
         var total = state.books.length;
@@ -390,7 +435,7 @@
 
     function render() {
         renderChips();
-        renderList();
+        renderList(true);
     }
 
     /* ---------------- editor ---------------- */
@@ -419,7 +464,7 @@
             (function (value) {
                 var button = document.createElement('button');
                 button.type = 'button';
-                button.textContent = '★';
+                button.textContent = value <= state.draftRating ? '★' : '☆';
                 button.className = value <= state.draftRating ? 'is-on' : '';
                 button.setAttribute('aria-label', value + ' من 5');
                 button.setAttribute('aria-pressed', value <= state.draftRating ? 'true' : 'false');
@@ -430,6 +475,30 @@
                 wrap.appendChild(button);
             })(i);
         }
+    }
+
+    function showSheet(node) {
+        node.hidden = false;
+        void node.offsetHeight;
+        requestAnimationFrame(function () { node.classList.add('is-open'); });
+    }
+
+    function hideSheet(node, done) {
+        node.classList.remove('is-open');
+        var panel = node.querySelector('.sheet-panel');
+        var finished = false;
+        function finish() {
+            if (finished) return;
+            finished = true;
+            node.hidden = true;
+            if (panel) panel.removeEventListener('transitionend', onEnd);
+            if (done) done();
+        }
+        function onEnd(event) {
+            if (event.target === panel && event.propertyName === 'transform') finish();
+        }
+        if (panel) panel.addEventListener('transitionend', onEnd);
+        setTimeout(finish, 420);
     }
 
     function setInert(on) {
@@ -462,22 +531,23 @@
         buildSegments();
         buildStars();
 
-        $('sheet').hidden = false;
+        showSheet($('sheet'));
         setInert(true);
         document.body.style.overflow = 'hidden';
-        setTimeout(function () { $('fTitle').focus(); }, 60);
+        setTimeout(function () { $('fTitle').focus(); }, 90);
     }
 
     function closeEditor() {
-        $('sheet').hidden = true;
         setInert(false);
         document.body.style.overflow = '';
         state.editingId = null;
         var target = lastFocus && lastFocus !== document.body && document.contains(lastFocus) ? lastFocus : $('openAdd');
         lastFocus = null;
-        if (target && target.focus) {
-            try { target.focus(); } catch (err) { /* لا شيء */ }
-        }
+        hideSheet($('sheet'), function () {
+            if (target && target.focus) {
+                try { target.focus(); } catch (err) { /* لا شيء */ }
+            }
+        });
     }
 
     function saveEditor(event) {
@@ -533,6 +603,11 @@
         }
 
         var wasNew = !state.editingId;
+        var newId = null;
+        if (wasNew) {
+            var last = state.books[state.books.length - 1];
+            if (last) newId = last.id;
+        }
         var saved = persist();
         closeEditor();
         if (wasNew) {
@@ -543,6 +618,9 @@
             try { window.scrollTo({ top: 0, behavior: 'smooth' }); } catch (err2) { window.scrollTo(0, 0); }
         } else {
             render();
+        }
+        if (newId && cardsById[newId]) {
+            cardsById[newId].classList.add('is-new');
         }
         toast(saved ? (wasNew ? 'تمت إضافة الكتاب' : 'تم حفظ التعديل') : 'أُضيف الكتاب، لكنه لم يُحفظ على الجهاز');
     }
@@ -566,11 +644,29 @@
     }
 
     function doDelete(id) {
-        state.books = state.books.filter(function (book) { return book.id !== id; });
+        var index = -1;
+        var removed = null;
+        for (var i = 0; i < state.books.length; i++) {
+            if (state.books[i].id === id) { index = i; removed = state.books[i]; break; }
+        }
+        if (!removed) return;
+        var node = cardsById[id];
+        if (node) node.classList.add('is-leaving');
+        state.books.splice(index, 1);
         persist();
         closeDialog();
-        render();
-        toast('تم حذف الكتاب');
+        setTimeout(function () { render(); }, 170);
+        toast('تم حذف الكتاب', {
+            label: 'تراجع',
+            ariaLabel: 'تراجع عن حذف الكتاب',
+            onClick: function () {
+                state.books.splice(Math.min(index, state.books.length), 0, removed);
+                persist();
+                render();
+                if (cardsById[removed.id]) cardsById[removed.id].classList.add('is-new');
+                toast('تم التراجع عن الحذف');
+            }
+        });
     }
 
     /* ---------------- dialog ---------------- */
@@ -592,7 +688,7 @@
             wrap.appendChild(button);
             if (action.autofocus) focusTarget = button;
         });
-        $('dialog').hidden = false;
+        showSheet($('dialog'));
         setInert(true);
         document.body.style.overflow = 'hidden';
         if (!focusTarget) focusTarget = wrap.lastChild;
@@ -600,28 +696,270 @@
     }
 
     function closeDialog() {
-        $('dialog').hidden = true;
         setInert(false);
         document.body.style.overflow = $('sheet').hidden ? '' : 'hidden';
         state.pendingImport = null;
         var target = lastFocus && lastFocus !== document.body && document.contains(lastFocus) ? lastFocus : $('exportBtn');
         lastFocus = null;
-        if (target && target.focus) {
-            try { target.focus(); } catch (err) { /* لا شيء */ }
+        hideSheet($('dialog'), function () {
+            if (target && target.focus) {
+                try { target.focus(); } catch (err) { /* لا شيء */ }
+            }
+        });
+    }
+
+    /* ---------------- نسخ احتياطية تلقائية على الجهاز ---------------- */
+
+    function readSnapshots() {
+        try {
+            var raw = window.localStorage.getItem(SNAP_KEY);
+            var list = raw ? JSON.parse(raw) : [];
+            return Array.isArray(list) ? list : [];
+        } catch (err) {
+            return [];
         }
+    }
+
+    function writeSnapshots(list) {
+        try {
+            window.localStorage.setItem(SNAP_KEY, JSON.stringify(list.slice(0, SNAP_MAX)));
+        } catch (err) { /* لا مساحة كافية: لا نعطّل أي شيء آخر */ }
+    }
+
+    function pushSnapshot(books, reason) {
+        if (!books || !books.length) return;
+        var list = readSnapshots();
+        var signature = books.length + '|' + books.map(function (b) { return b.id + b.title; }).join('~');
+        if (list.length && list[0].signature === signature) return;
+        list.unshift({
+            at: new Date().toISOString(),
+            count: books.length,
+            reason: reason || '',
+            signature: signature,
+            books: books
+        });
+        writeSnapshots(list);
+        renderSnapshots();
+    }
+
+    function renderSnapshots() {
+        var box = $('snaps');
+        var list = $('snapsList');
+        if (!box || !list) return;
+        var snaps = readSnapshots();
+        list.textContent = '';
+        if (!snaps.length) {
+            box.hidden = true;
+            return;
+        }
+        box.hidden = false;
+        snaps.forEach(function (snap) {
+            var li = document.createElement('li');
+            var label = document.createElement('span');
+            var when = new Date(snap.at);
+            var stamp = isNaN(when.getTime()) ? snap.at : when.toLocaleString('ar-EG-u-nu-latn', { day: 'numeric', month: 'long', hour: '2-digit', minute: '2-digit' });
+            label.textContent = stamp + ' · ' + countLabel(snap.count) + (snap.reason ? ' · ' + snap.reason : '');
+            var button = document.createElement('button');
+            button.type = 'button';
+            button.className = 'restore';
+            button.textContent = 'استرجاع';
+            button.addEventListener('click', function () { askRestore(snap.at); });
+            li.appendChild(label);
+            li.appendChild(button);
+            list.appendChild(li);
+        });
+    }
+
+    function askRestore(at) {
+        var snaps = readSnapshots();
+        var snap = null;
+        for (var i = 0; i < snaps.length; i++) {
+            if (snaps[i].at === at) { snap = snaps[i]; break; }
+        }
+        if (!snap) return;
+        openDialog({
+            title: 'استرجاع نسخة سابقة؟',
+            text: 'ستعود مكتبتك إلى ' + countLabel(snap.count) + ' كما كانت في هذا الوقت، ويُستبدل ما هو موجود الآن. يمكنك التراجع فوراً بعد الاسترجاع.',
+            actions: [
+                { label: 'استرجاع', cls: 'btn primary', onClick: function () { restoreSnapshot(snap); } },
+                { label: 'إلغاء', cls: 'btn', onClick: closeDialog, autofocus: true }
+            ]
+        });
+    }
+
+    function restoreSnapshot(snap) {
+        pushSnapshot(state.books.map(function (b) { return b; }), 'قبل الاسترجاع');
+        var restored = [];
+        for (var i = 0; i < snap.books.length; i++) {
+            var book = sanitizeBook(snap.books[i]);
+            if (book) restored.push(book);
+        }
+        state.books = restored;
+        var saved = persist();
+        closeDialog();
+        render();
+        renderSnapshots();
+        toast(saved ? 'تم استرجاع النسخة' : 'تم الاسترجاع في الذاكرة فقط، ولم يُحفظ على الجهاز');
+    }
+
+    /* ---------------- حالة التخزين على الجهاز ---------------- */
+
+    function fmtBytes(n) {
+        if (!n || n < 0) return '';
+        if (n < 1024) return n + ' بايت';
+        if (n < 1024 * 1024) return Math.round(n / 1024) + ' ك.ب';
+        return (n / (1024 * 1024)).toFixed(1) + ' م.ب';
+    }
+
+    function updateStorageInfo() {
+        var node = $('storageInfo');
+        if (!node) return;
+        var parts = [];
+        var persisted = null;
+
+        function paint() {
+            var bits = parts.slice();
+            if (persisted === true) bits.push('التخزين محمي من الحذف التلقائي');
+            else if (persisted === false) bits.push('التخزين غير محمي من الحذف التلقائي');
+            node.textContent = bits.join(' · ');
+        }
+
+        if (navigator.storage && navigator.storage.estimate) {
+            navigator.storage.estimate().then(function (est) {
+                if (est && est.usage) parts.push('المساحة المستخدمة ' + fmtBytes(est.usage));
+                paint();
+            }).catch(function () {});
+        }
+        if (navigator.storage && navigator.storage.persisted) {
+            navigator.storage.persisted().then(function (already) {
+                if (already) { persisted = true; paint(); return; }
+                if (navigator.storage.persist) {
+                    navigator.storage.persist().then(function (granted) {
+                        persisted = !!granted;
+                        paint();
+                    }).catch(function () { persisted = false; paint(); });
+                } else {
+                    persisted = false;
+                    paint();
+                }
+            }).catch(function () { persisted = false; paint(); });
+        } else {
+            persisted = false;
+            paint();
+        }
+        paint();
     }
 
     /* ---------------- export / import ---------------- */
 
-    function exportLibrary() {
-        var payload = {
+    function exportPayload() {
+        return {
             app: 'maktabati',
-            version: 1,
+            version: SCHEMA,
             exportedAt: new Date().toISOString(),
+            count: state.books.length,
             books: state.books
         };
+    }
+
+    function stampNow() {
+        var d = new Date();
+        function p(n) { return (n < 10 ? '0' : '') + n; }
+        return todayISO() + '-' + p(d.getHours()) + p(d.getMinutes());
+    }
+
+    function copyLibrary() {
+        var json = JSON.stringify(exportPayload(), null, 2);
+        var msg = $('backupMsg');
+        function done() {
+            msg.textContent = 'تم نسخ ' + countObj(state.books.length) + ' إلى الحافظة (' + fmtBytes(json.length) + ' من النص). الصقه في أي تطبيق ملاحظات أو أرسله لنفسك.';
+            msg.hidden = false;
+            toast('تم النسخ إلى الحافظة');
+        }
+        function fallback() {
+            var area = document.createElement('textarea');
+            area.value = json;
+            area.setAttribute('readonly', 'readonly');
+            area.style.position = 'fixed';
+            area.style.opacity = '0';
+            document.body.appendChild(area);
+            area.select();
+            var ok = false;
+            try { ok = document.execCommand('copy'); } catch (err) { ok = false; }
+            document.body.removeChild(area);
+            if (ok) done();
+            else {
+                msg.textContent = 'تعذّر النسخ في هذا المتصفح. استخدم «تصدير المكتبة» لحفظ ملف.';
+                msg.hidden = false;
+            }
+        }
+        if (navigator.clipboard && navigator.clipboard.writeText) {
+            navigator.clipboard.writeText(json).then(done).catch(fallback);
+        } else {
+            fallback();
+        }
+    }
+
+    /* نسخة تلقائية شهرية: تُنزَّل مرة واحدة في الشهر بلا أي سؤال.
+       إن منع المتصفح التنزيل (iOS يشترط لمسة أحياناً) لا نُسجّل شيئاً
+       سوى ما نعرفه، ويظهر ذلك في سطر «آخر نسخة تلقائية». */
+    var AUTO_KEY = 'maktabati.autoBackupAt';
+
+    function monthStamp(d) {
+        var m = d.getMonth() + 1;
+        return d.getFullYear() + '-' + (m < 10 ? '0' + m : m);
+    }
+
+    function autoBackupDue() {
+        try { return localStorage.getItem(AUTO_KEY) !== monthStamp(new Date()); }
+        catch (err) { return false; }
+    }
+
+    function paintAutoInfo() {
+        var node = $('autoInfo');
+        if (!node) return;
+        var raw = null;
+        try { raw = localStorage.getItem(AUTO_KEY); } catch (err) { raw = null; }
+        if (!raw) { node.textContent = 'لم تُنزَّل نسخة تلقائية بعد.'; return; }
+        var parts = raw.split('-');
+        var d = new Date(Number(parts[0]), Number(parts[1]) - 1, 1);
+        var label;
+        try {
+            label = d.toLocaleDateString('ar-EG-u-nu-latn', { month: 'long', year: 'numeric' });
+        } catch (err) {
+            label = raw;
+        }
+        node.textContent = 'آخر نسخة تلقائية: ' + label + '.';
+    }
+
+    function runAutoBackup() {
+        if (!state.books.length || !autoBackupDue()) { paintAutoInfo(); return; }
+        var json = JSON.stringify(exportPayload(), null, 2);
+        var name = 'maktabati-' + stampNow() + '.json';
+        try {
+            var blob = new Blob([json], { type: 'application/json' });
+            var url = URL.createObjectURL(blob);
+            var link = document.createElement('a');
+            link.href = url;
+            link.download = name;
+            link.rel = 'noopener';
+            document.body.appendChild(link);
+            link.click();
+            setTimeout(function () {
+                if (link.parentNode) document.body.removeChild(link);
+                URL.revokeObjectURL(url);
+            }, 4000);
+            try { localStorage.setItem(AUTO_KEY, monthStamp(new Date())); } catch (err) { /* private mode */ }
+        } catch (err) {
+            /* صامت: لا نزعج المستخدم بشيء لم يطلبه */
+        }
+        paintAutoInfo();
+    }
+
+    function exportLibrary() {
+        var payload = exportPayload();
         var json = JSON.stringify(payload, null, 2);
-        var name = 'maktabati-' + todayISO() + '.json';
+        var name = 'maktabati-' + stampNow() + '.json';
         var msg = $('backupMsg');
         try {
             var blob = new Blob([json], { type: 'application/json' });
@@ -637,7 +975,7 @@
                 URL.revokeObjectURL(url);
             }, 4000);
             msg.textContent = state.books.length
-                ? 'تم تصدير ' + countObj(state.books.length) + ' في ملف ' + name + '.'
+                ? 'تم تصدير ' + countObj(state.books.length) + ' في ملف ' + name + ' (' + fmtBytes(json.length) + '). احتفظ به خارج الجهاز.'
                 : 'مكتبتك فارغة، لكن أُنشئ ملف نسخة احتياطية فارغ باسم ' + name + '.';
             msg.hidden = false;
             toast('تم تصدير النسخة الاحتياطية');
@@ -707,6 +1045,7 @@
         var added = 0;
         if (mode === 'replace') {
             added = incoming.length;
+            pushSnapshot(state.books.slice(), 'قبل الاستبدال');
             state.books = incoming.slice();
         } else {
             var byId = {};
@@ -760,10 +1099,22 @@
             if (searchTimer) clearTimeout(searchTimer);
             searchTimer = setTimeout(function () {
                 state.query = value;
-                renderList();
-            }, 120);
+                renderList(false);
+            }, 110);
         });
         $('exportBtn').addEventListener('click', exportLibrary);
+        $('copyBtn').addEventListener('click', copyLibrary);
+        window.addEventListener('storage', function (event) {
+            if (event.key !== STORE_KEY) return;
+            var fresh = load();
+            var before = state.books.map(function (b) { return b.id + ':' + b.title; }).join('|');
+            var after = fresh.map(function (b) { return b.id + ':' + b.title; }).join('|');
+            if (before === after) return;
+            state.books = fresh;
+            render();
+            renderSnapshots();
+            toast('تم تحديث المكتبة من نافذة أخرى');
+        });
         $('importBtn').addEventListener('click', function () { $('importFile').click(); });
         $('importFile').addEventListener('change', function (event) {
             var file = event.target.files && event.target.files[0];
@@ -781,6 +1132,15 @@
         var backdrop = document.querySelector('#dialog [data-dlg]');
         if (backdrop) backdrop.addEventListener('click', closeDialog);
 
+        var head = document.querySelector('.head');
+        if (head) {
+            var onScroll = function () {
+                head.classList.toggle('is-stuck', window.scrollY > 4);
+            };
+            window.addEventListener('scroll', onScroll, { passive: true });
+            onScroll();
+        }
+
         document.addEventListener('keydown', function (event) {
             if (event.key !== 'Escape') return;
             if (!$('dialog').hidden) { closeDialog(); return; }
@@ -792,10 +1152,14 @@
         state.storageOK = storageAvailable();
         state.books = load();
         if (!state.storageOK) {
-            showStorageWarning('هذا المتصفح لا يسمح بتخزين البيانات على الجهاز، أو أن التخزين معطّل (وضع التصفح الخاص مثلاً). الكتب التي تضيفها ستبقى حتى إغلاق الصفحة فقط — استخدم «تصدير المكتبة» لحفظها في ملف.');
+            showStorageWarning('هذا المتصفح لا يسمح بتخزين البيانات على الجهاز، أو أن التخزين معطّل (وضع التصفح الخاص مثلاً). الكتب التي تضيفها ستبقى حتى إغلاق الصفحة فقط، فاستخدم «تصدير المكتبة» لحفظها في ملف.');
         }
         bind();
         render();
+        renderSnapshots();
+        updateStorageInfo();
+        paintAutoInfo();
+        setTimeout(runAutoBackup, 1500);
         if ('serviceWorker' in navigator) {
             window.addEventListener('load', function () {
                 navigator.serviceWorker.register('./sw.js').catch(function () {});
