@@ -31,12 +31,19 @@
     <p class="warn" id="storageWarn" role="alert" hidden></p>
 
     <div class="tools">
-        <input class="search" id="search" type="search" inputmode="search" autocomplete="off" placeholder="ابحث في العنوان أو المؤلف أو الرف أو الشخص" aria-label="البحث في الكتب">
+        <input class="search" id="search" type="search" inputmode="search" autocomplete="off" placeholder="ابحث: عنوان، مؤلف، رف، شخص" aria-label="البحث في الكتب">
         <div class="chips" id="chips" role="group" aria-label="تصفية حسب الحالة"></div>
     </div>
 
     <ul class="list" id="list"></ul>
-    <p class="empty" id="empty" hidden></p>
+    <div class="empty" id="empty" hidden>
+        <svg viewBox="0 0 64 64" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false">
+            <path d="M32 20c-4-4-10-6-16-6H6v32h10c6 0 12 2 16 6 4-4 10-6 16-6h10V14H48c-6 0-12 2-16 6z" stroke-opacity="0.5"/>
+            <path d="M32 20v32"/>
+            <path d="M13 24h10M13 31h10M41 24h10M41 31h10" stroke-opacity="0.35"/>
+        </svg>
+        <p id="emptyText"></p>
+    </div>
 
     <section class="backup" aria-labelledby="backupTitle">
         <h2 class="backup-title" id="backupTitle">النسخة الاحتياطية</h2>
@@ -44,12 +51,18 @@
         <div class="backup-actions">
             <button type="button" class="btn primary" id="exportBtn">تصدير المكتبة (ملف JSON)</button>
             <button type="button" class="btn" id="importBtn">استيراد ملف</button>
+            <button type="button" class="btn" id="copyBtn">نسخ المكتبة نصاً</button>
             <input id="importFile" type="file" accept="application/json,.json" hidden>
         </div>
         <p class="backup-msg" id="backupMsg" role="status" hidden></p>
+        <div class="snaps" id="snaps" hidden>
+            <h3 class="snaps-title">نسخ تلقائية احتفظنا بها قبل الاستبدال</h3>
+            <ul class="snaps-list" id="snapsList"></ul>
+        </div>
+        <p class="storage-info" id="storageInfo"></p>
+        <p class="storage-info" id="autoInfo"></p>
     </section>
 
-    <p class="foot">البيانات محفوظة على جهازك فقط. النسخة الاحتياطية مسؤوليتك: صدّر الملف بانتظام.</p>
 </main>
 
 <div class="sheet" id="sheet" hidden>
