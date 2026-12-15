@@ -806,7 +806,7 @@ html[data-theme="dark"] .card.is-pinned { border-color: rgba(217, 172, 99, 0.45)
 
 /* ---------- صف المشاركة ---------- */
 .share-row { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
-.backup-actions #csvBtn { grid-column: 1 / -1; }
+.backup-actions #grBtn { grid-column: 1 / -1; }
 
 /* ---------- قوائم الوسوم والمثبتة ---------- */
 .taglist, .pinlist { display: flex; flex-direction: column; gap: 7px; margin: 0; padding: 0; list-style: none; }
@@ -852,3 +852,108 @@ html[data-theme="dark"] .card.is-pinned { border-color: rgba(217, 172, 99, 0.45)
 .stats-goal-top { display: flex; align-items: baseline; justify-content: space-between; gap: 8px; font-size: 12.5px; color: var(--ink-2); }
 .stats-goal-bar { height: 10px; border-radius: 999px; background: var(--raised); overflow: hidden; }
 .stats-goal-bar span { display: block; height: 100%; border-radius: 999px; background: var(--teal-strong); }
+
+/* ---------- التقدّم في القراءة ---------- */
+.progress-fields { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
+.mini { display: flex; flex-direction: column; gap: 4px; }
+.mini span { font-size: 11.5px; color: var(--ink-3); }
+.mini input {
+    min-height: 44px;
+    padding: 0 12px;
+    border: 1px solid var(--hairline);
+    border-radius: var(--r-sm);
+    background: var(--white);
+    font-size: 15px;
+    font-variant-numeric: tabular-nums;
+}
+.prog { display: flex; align-items: center; gap: 8px; margin-top: 5px; }
+.prog-bar { flex: 1 1 auto; height: 5px; border-radius: 999px; background: var(--raised); overflow: hidden; }
+.prog-bar span { display: block; height: 100%; border-radius: 999px; background: var(--teal-strong); }
+.prog-text { flex: 0 0 auto; font-size: 11px; line-height: 16px; color: var(--ink-3); font-variant-numeric: tabular-nums; }
+.list.is-grid .prog { display: none; }
+
+/* ---------- مؤقت القراءة ---------- */
+.timer-row { display: flex; align-items: center; justify-content: space-between; gap: 10px; }
+.timer-value { font-size: 14px; font-weight: 600; color: var(--ink-2); font-variant-numeric: tabular-nums; }
+.timer-row .btn.small.is-on { background: var(--teal-strong); border-color: var(--teal-strong); color: #fff; }
+html[data-theme="dark"] .timer-row .btn.small.is-on { color: #14201c; }
+
+/* ---------- الرفوف ---------- */
+.shelflist { display: flex; flex-direction: column; gap: 7px; margin: 0; padding: 0; list-style: none; }
+.shelf-row {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    min-height: 50px;
+    padding: 0 8px 0 12px;
+    border: 1px solid var(--hairline);
+    border-radius: 12px;
+    background: var(--white);
+    transition: box-shadow var(--t-fast) var(--ease), background var(--t-fast) linear;
+}
+.shelf-row.is-dragging { box-shadow: var(--shadow-3); background: var(--raised); z-index: 5; position: relative; }
+.shelf-open {
+    flex: 1 1 auto;
+    min-width: 0;
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 10px;
+    min-height: 48px;
+    padding: 0;
+    border: 0;
+    background: none;
+    text-align: start;
+    font-size: 14.5px;
+    font-weight: 600;
+}
+.shelf-open .num { flex: 0 0 auto; font-size: 12px; font-weight: 600; color: var(--ink-2); background: var(--raised); border-radius: 999px; padding: 2px 9px; }
+.drag-handle {
+    flex: 0 0 auto;
+    display: grid;
+    place-items: center;
+    width: 36px;
+    height: 36px;
+    border: 1px solid var(--hairline);
+    border-radius: 9px;
+    background: var(--page);
+    color: var(--ink-3);
+    font-size: 15px;
+    touch-action: none;
+    cursor: grab;
+}
+.shelf-row.is-on { border-color: var(--teal-strong); background: var(--teal-wash); }
+.shelf-row.is-on .shelf-open { color: var(--teal-strong); }
+
+/* ---------- الطباعة / PDF ---------- */
+.printhead { display: none; }
+.print-title { margin: 0; font-size: 22px; }
+.print-meta { margin: 2px 0 0; font-size: 12px; color: #555; }
+@media print {
+    @page { margin: 14mm; }
+    html, body { background: #fff !important; color: #000 !important; }
+    .app { padding: 0 !important; max-width: none !important; gap: 0 !important; display: block !important; }
+    .head, .switchrow, .tools, .backup, .sheet, .toast, .empty, .gear { display: none !important; }
+    .printhead { display: block !important; margin-bottom: 12px; }
+    .view { display: block !important; }
+    .view[hidden], .card[hidden], .empty[hidden], [hidden] { display: none !important; }
+    .list, .list.is-grid { display: block !important; gap: 0 !important; }
+    .card {
+        display: block !important;
+        border: 0 !important;
+        border-bottom: 1px solid #ddd !important;
+        border-radius: 0 !important;
+        box-shadow: none !important;
+        break-inside: avoid;
+        page-break-inside: avoid;
+    }
+    .card-main { padding: 6px 0 !important; gap: 1px !important; }
+    .card-top { display: block !important; }
+    .del, .pin, .prog, .tags, .reading-now { display: none !important; }
+    .pill { display: inline-block !important; background: none !important; border: 1px solid #999 !important; color: #000 !important; padding: 0 6px !important; font-weight: 400 !important; vertical-align: middle; margin-inline-start: 6px; }
+    .title { display: inline !important; -webkit-line-clamp: none !important; overflow: visible !important; font-size: 12.5pt !important; color: #000 !important; }
+    .author, .detail, .date, .note, .quotes-count { color: #333 !important; }
+}
+
+.read-time { font-size: 11.5px; line-height: 18px; color: var(--ink-3); font-variant-numeric: tabular-nums; }
+.reading-now { font-size: 11.5px; line-height: 18px; font-weight: 600; color: var(--teal-strong); }
