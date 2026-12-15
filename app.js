@@ -5,6 +5,7 @@
     var STORE_KEY = 'maktabati.v1';
     var BROKEN_KEY = 'maktabati.v1.broken';
     var SNAP_KEY = 'maktabati.snapshots';
+    var PREFS_KEY = 'maktabati.prefs.v1';
     var SNAP_MAX = 3;
     var SCHEMA = 2;
     var STATUSES = [
@@ -15,11 +16,21 @@
         { id: 'borrowed', label: 'مستعار' }
     ];
 
+    /* ترتيب القائمة: الأحدث أولاً أو أبجدياً بالعنوان */
+    var SORTS = [
+        { id: 'recent', label: 'الأحدث' },
+        { id: 'title', label: 'أبجدي' }
+    ];
+    var NO_AUTHOR = 'بلا مؤلف';
+
     var $ = function (id) { return document.getElementById(id); };
     var state = {
         books: [],
         query: '',
         filter: 'all',
+        sort: 'recent',
+        authorKey: null,
+        authorLabel: '',
         editingId: null,
         draftStatus: 'own',
         draftRating: 0,
@@ -166,6 +177,24 @@
 
     /* ---------------- storage ---------------- */
 
+    /* تفضيلات العرض (الترتيب) محفوظة على الجهاز، منفصلة عن المكتبة نفسها */
+    function loadPrefs() {
+        try {
+            var raw = window.localStorage.getItem(PREFS_KEY);
+            if (!raw) return null;
+            var parsed = JSON.parse(raw);
+            return parsed && typeof parsed === 'object' ? parsed : null;
+        } catch (err) {
+            return null;
+        }
+    }
+
+    function savePrefs() {
+        try {
+            window.localStorage.setItem(PREFS_KEY, JSON.stringify({ sort: state.sort }));
+        } catch (err) { /* لا مساحة أو تخزين ممنوع: يبقى الاختيار في هذه الجلسة */ }
+    }
+
     function storageAvailable() {
         try {
             var probe = '__maktabati_probe__';
@@ -251,10 +280,37 @@
         return (b.createdAt || 0) - (a.createdAt || 0);
     }
 
+    /* ترتيب عربي: يتجاهل التشكيل وفروق الألف والهاء والتاء المربوطة */
+    var collator = null;
+    try {
+        collator = new Intl.Collator('ar', { sensitivity: 'base', numeric: true });
+    } catch (err) {
+        collator = null;
+    }
+
+    function byTitle(a, b) {
+        var left = norm(a.title);
+        var right = norm(b.title);
+        if (left !== right) {
+            if (collator) {
+                var order = collator.compare(left, right);
+                if (order) return order;
+            }
+            return left < right ? -1 : 1;
+        }
+        return byNewest(a, b);
+    }
+
+    function sortBooks(list) {
+        list.sort(state.sort === 'title' ? byTitle : byNewest);
+        return list;
+    }
+
     function visibleBooks() {
         var tokens = searchTokens(state.query);
         var out = state.books.filter(function (book) {
             if (state.filter !== 'all' && book.status !== state.filter) return false;
+            if (state.authorKey !== null && norm(book.author) !== state.authorKey) return false;
             if (!tokens.length) return true;
             var hay = norm(book.title) + ' ' + norm(book.author) + ' ' + norm(book.shelf) + ' ' + norm(book.person);
             for (var i = 0; i < tokens.length; i++) {
@@ -262,8 +318,7 @@
             }
             return true;
         });
-        out.sort(byNewest);
-        return out;
+        return sortBooks(out);
     }
 
     function renderChips() {
@@ -340,12 +395,17 @@
         top.appendChild(del);
         main.appendChild(top);
 
-        if (book.author) {
-            var author = document.createElement('p');
-            author.className = 'author';
-            author.textContent = book.author;
-            main.appendChild(author);
-        }
+        var author = document.createElement('button');
+        author.type = 'button';
+        author.className = 'author' + (book.author ? '' : ' is-none');
+        author.textContent = book.author || NO_AUTHOR;
+        author.setAttribute('aria-label', book.author ? 'عرض كتب ' + book.author : 'عرض الكتب بلا مؤلف');
+        author.addEventListener('click', function (event) {
+            event.stopPropagation();
+            showAuthor(norm(book.author), book.author);
+        });
+        author.addEventListener('keydown', function (event) { event.stopPropagation(); });
+        main.appendChild(author);
 
         if (book.shelf) main.appendChild(detailLine('shelf', 'الرف:', book.shelf));
         if (book.person) main.appendChild(detailLine('person', personLabel(book.status), book.person));
@@ -391,7 +451,7 @@
         list.textContent = '';
         cardsById = {};
         var frag = document.createDocumentFragment();
-        state.books.slice().sort(byNewest).forEach(function (book) {
+        sortBooks(state.books.slice()).forEach(function (book) {
             var node = bookCard(book);
             cardsById[book.id] = node;
             frag.appendChild(node);
@@ -418,6 +478,8 @@
                 emptyText.textContent = 'لا توجد كتب بعد. اضغط «+ إضافة كتاب» وابدأ بتسجيل كتبك.';
             } else if (state.query.trim()) {
                 emptyText.textContent = 'لا توجد نتائج مطابقة لبحثك.';
+            } else if (state.authorKey !== null) {
+                emptyText.textContent = 'لا توجد كتب مطابقة في هذا العرض. اضغط «رجوع» لعرض كل الكتب.';
             } else {
                 emptyText.textContent = 'لا كتب في «' + statusLabel(state.filter) + '» بعد.';
             }
@@ -433,8 +495,57 @@
         $('count').textContent = label;
     }
 
+    function renderViewBar() {
+        var wrap = $('sortSeg');
+        wrap.textContent = '';
+        SORTS.forEach(function (option) {
+            var button = document.createElement('button');
+            button.type = 'button';
+            button.className = state.sort === option.id ? 'is-on' : '';
+            button.textContent = option.label;
+            button.setAttribute('aria-pressed', state.sort === option.id ? 'true' : 'false');
+            button.addEventListener('click', function () {
+                if (state.sort === option.id) return;
+                state.sort = option.id;
+                savePrefs();
+                renderViewBar();
+                renderList(true);
+                toast('الترتيب: ' + option.label);
+            });
+            wrap.appendChild(button);
+        });
+
+        var bar = $('authorBar');
+        if (state.authorKey === null) {
+            bar.hidden = true;
+            return;
+        }
+        bar.hidden = false;
+        $('authorBarText').textContent = state.authorKey ? 'كتب ' + state.authorLabel : 'كتب بلا مؤلف';
+    }
+
+    function showAuthor(key, label) {
+        state.authorKey = key;
+        state.authorLabel = label || '';
+        renderViewBar();
+        renderList(false);
+        window.scrollTo(0, 0);
+        var back = $('authorBack');
+        if (back) {
+            try { back.focus({ preventScroll: true }); } catch (err) { back.focus(); }
+        }
+    }
+
+    function clearAuthor() {
+        state.authorKey = null;
+        state.authorLabel = '';
+        renderViewBar();
+        renderList(false);
+    }
+
     function render() {
         renderChips();
+        renderViewBar();
         renderList(true);
     }
 
@@ -1103,6 +1214,7 @@
             }, 110);
         });
         $('exportBtn').addEventListener('click', exportLibrary);
+        $('authorBack').addEventListener('click', clearAuthor);
         $('copyBtn').addEventListener('click', copyLibrary);
         window.addEventListener('storage', function (event) {
             if (event.key !== STORE_KEY) return;
@@ -1151,6 +1263,8 @@
     function init() {
         state.storageOK = storageAvailable();
         state.books = load();
+        var prefs = loadPrefs();
+        if (prefs && prefs.sort === 'title') state.sort = 'title';
         if (!state.storageOK) {
             showStorageWarning('هذا المتصفح لا يسمح بتخزين البيانات على الجهاز، أو أن التخزين معطّل (وضع التصفح الخاص مثلاً). الكتب التي تضيفها ستبقى حتى إغلاق الصفحة فقط، فاستخدم «تصدير المكتبة» لحفظها في ملف.');
         }
