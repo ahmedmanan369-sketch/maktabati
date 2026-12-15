@@ -23,12 +23,20 @@
     ];
     var NO_AUTHOR = 'بلا مؤلف';
 
+    /* الصفحتان داخل التطبيق: الكتب والمؤلفون */
+    var VIEWS = [
+        { id: 'books', label: 'الكتب' },
+        { id: 'authors', label: 'المؤلفون' }
+    ];
+
     var $ = function (id) { return document.getElementById(id); };
     var state = {
         books: [],
         query: '',
         filter: 'all',
         sort: 'recent',
+        view: 'books',
+        authorFrom: 'books',
         authorKey: null,
         authorLabel: '',
         editingId: null,
@@ -109,6 +117,14 @@
         if (n === 2) return 'كتابان';
         if (n <= 10) return n + ' كتب';
         return n + ' كتاباً';
+    }
+
+    function authorCountLabel(n) {
+        if (n === 0) return 'لا مؤلفين بعد';
+        if (n === 1) return 'مؤلف واحد';
+        if (n === 2) return 'مؤلفان';
+        if (n <= 10) return n + ' مؤلفين';
+        return n + ' مؤلفاً';
     }
 
     /* صيغة تُستعمل داخل الجملة بعد فعل أو حرف جر */
@@ -289,16 +305,18 @@
     }
 
     function byTitle(a, b) {
-        var left = norm(a.title);
-        var right = norm(b.title);
-        if (left !== right) {
-            if (collator) {
-                var order = collator.compare(left, right);
-                if (order) return order;
-            }
-            return left < right ? -1 : 1;
-        }
+        var order = compareText(norm(a.title), norm(b.title));
+        if (order) return order;
         return byNewest(a, b);
+    }
+
+    function compareText(left, right) {
+        if (left === right) return 0;
+        if (collator) {
+            var order = collator.compare(left, right);
+            if (order) return order;
+        }
+        return left < right ? -1 : 1;
     }
 
     function sortBooks(list) {
@@ -524,10 +542,111 @@
         $('authorBarText').textContent = state.authorKey ? 'كتب ' + state.authorLabel : 'كتب بلا مؤلف';
     }
 
+    /* ---------------- صفحة المؤلفين ---------------- */
+
+    function authorGroups() {
+        var map = {};
+        var order = [];
+        state.books.forEach(function (book) {
+            var key = norm(book.author);
+            if (!map[key]) {
+                map[key] = { key: key, label: book.author || NO_AUTHOR, count: 0 };
+                order.push(key);
+            }
+            map[key].count++;
+        });
+        var named = [];
+        var unnamed = [];
+        order.forEach(function (key) {
+            if (key === '') unnamed.push(map[key]);
+            else named.push(map[key]);
+        });
+        named.sort(function (a, b) { return compareText(norm(a.label), norm(b.label)); });
+        /* الكتب بلا مؤلف في مدخل واحد في آخر القائمة */
+        return named.concat(unnamed);
+    }
+
+    function renderAuthors() {
+        var wrap = $('authorsList');
+        wrap.textContent = '';
+        var groups = authorGroups();
+        var frag = document.createDocumentFragment();
+        groups.forEach(function (group) {
+            var li = document.createElement('li');
+            var button = document.createElement('button');
+            button.type = 'button';
+            button.className = 'author-btn' + (group.key ? '' : ' is-none');
+            button.setAttribute('aria-label', (group.key ? 'كتب ' + group.label : 'الكتب بلا مؤلف') + '، ' + countObj(group.count));
+
+            var name = document.createElement('span');
+            name.className = 'author-name';
+            name.textContent = group.label;
+
+            var count = document.createElement('span');
+            count.className = 'author-count';
+            count.textContent = countLabel(group.count);
+
+            button.appendChild(name);
+            button.appendChild(count);
+            button.addEventListener('click', function () { showAuthor(group.key, group.label); });
+            li.appendChild(button);
+            frag.appendChild(li);
+        });
+        wrap.appendChild(frag);
+
+        var empty = $('authorsEmpty');
+        if (groups.length) {
+            empty.hidden = true;
+        } else {
+            empty.hidden = false;
+            $('authorsEmptyText').textContent = 'لا توجد كتب بعد، فلا مؤلفين. اضغط «+ إضافة كتاب» وابدأ بتسجيل كتبك.';
+        }
+        $('count').textContent = authorCountLabel(groups.length);
+    }
+
+    function renderViewSwitch() {
+        var wrap = $('viewSwitch');
+        wrap.textContent = '';
+        VIEWS.forEach(function (view) {
+            var button = document.createElement('button');
+            button.type = 'button';
+            button.className = state.view === view.id ? 'is-on' : '';
+            button.textContent = view.label;
+            button.setAttribute('aria-pressed', state.view === view.id ? 'true' : 'false');
+            button.addEventListener('click', function () { setView(view.id); });
+            wrap.appendChild(button);
+        });
+    }
+
+    function applyView() {
+        var books = state.view === 'books';
+        $('booksView').hidden = !books;
+        $('authorsView').hidden = books;
+    }
+
+    function setView(view) {
+        if (state.view === view) return;
+        state.view = view;
+        /* التنقل بين الصفحتين يبدأ من المكتبة كاملة، بلا تصفية مؤلف */
+        state.authorKey = null;
+        state.authorLabel = '';
+        state.authorFrom = 'books';
+        renderViewSwitch();
+        renderViewBar();
+        applyView();
+        if (view === 'authors') renderAuthors();
+        else renderList(false);
+        window.scrollTo(0, 0);
+    }
+
     function showAuthor(key, label) {
+        state.authorFrom = state.view;
         state.authorKey = key;
         state.authorLabel = label || '';
+        state.view = 'books';
+        renderViewSwitch();
         renderViewBar();
+        applyView();
         renderList(false);
         window.scrollTo(0, 0);
         var back = $('authorBack');
@@ -537,16 +656,25 @@
     }
 
     function clearAuthor() {
+        var from = state.authorFrom;
         state.authorKey = null;
         state.authorLabel = '';
+        state.authorFrom = 'books';
+        if (from === 'authors') state.view = 'authors';
+        renderViewSwitch();
         renderViewBar();
-        renderList(false);
+        applyView();
+        if (state.view === 'authors') renderAuthors();
+        else renderList(false);
     }
 
     function render() {
         renderChips();
         renderViewBar();
-        renderList(true);
+        renderViewSwitch();
+        applyView();
+        if (state.view === 'authors') renderAuthors();
+        else renderList(true);
     }
 
     /* ---------------- editor ---------------- */
