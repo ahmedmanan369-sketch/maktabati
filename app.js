@@ -603,10 +603,10 @@
         }
 
         var wasNew = !state.editingId;
-        var newId = null;
+        var addedId = null;
         if (wasNew) {
             var last = state.books[state.books.length - 1];
-            if (last) newId = last.id;
+            if (last) addedId = last.id;
         }
         var saved = persist();
         closeEditor();
@@ -619,8 +619,8 @@
         } else {
             render();
         }
-        if (newId && cardsById[newId]) {
-            cardsById[newId].classList.add('is-new');
+        if (addedId && cardsById[addedId]) {
+            cardsById[addedId].classList.add('is-new');
         }
         toast(saved ? (wasNew ? 'تمت إضافة الكتاب' : 'تم حفظ التعديل') : 'أُضيف الكتاب، لكنه لم يُحفظ على الجهاز');
     }
