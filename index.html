@@ -33,6 +33,13 @@
     <div class="tools">
         <input class="search" id="search" type="search" inputmode="search" autocomplete="off" placeholder="ابحث: عنوان، مؤلف، رف، شخص" aria-label="البحث في الكتب">
         <div class="chips" id="chips" role="group" aria-label="تصفية حسب الحالة"></div>
+        <div class="viewbar">
+            <div class="authorbar" id="authorBar" hidden>
+                <span class="authorbar-text" id="authorBarText"></span>
+                <button type="button" class="authorbar-back" id="authorBack" aria-label="إلغاء تصفية المؤلف">رجوع</button>
+            </div>
+            <div class="sortseg" id="sortSeg" role="group" aria-label="ترتيب الكتب"></div>
+        </div>
     </div>
 
     <ul class="list" id="list"></ul>
