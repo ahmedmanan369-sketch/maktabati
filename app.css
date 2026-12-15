@@ -154,6 +154,32 @@ button:focus-visible, [role="button"]:focus-visible, input:focus-visible, textar
 }
 
 /* ---------- البحث والتصفية ---------- */
+
+/* مفتاح الكتب / المؤلفون */
+.viewswitch {
+    display: flex;
+    gap: 2px;
+    width: fit-content;
+    padding: 3px;
+    border: 1px solid var(--hairline);
+    border-radius: 999px;
+    background: var(--white);
+}
+.viewswitch button {
+    min-height: 34px;
+    padding: 0 17px;
+    border: 0;
+    border-radius: 999px;
+    background: transparent;
+    font-size: 13.5px;
+    font-weight: 600;
+    color: var(--ink-2);
+    transition: background var(--t-fast) linear, color var(--t-fast) linear, transform var(--t-fast) var(--ease);
+}
+.viewswitch button.is-on { background: var(--tap-bg); color: var(--tap-ink); }
+.viewswitch button:active { transform: scale(0.97); }
+
+.view { display: flex; flex-direction: column; gap: 14px; }
 .tools { display: flex; flex-direction: column; gap: 10px; }
 .search {
     width: 100%;
@@ -414,6 +440,45 @@ button.author.is-none { color: var(--ink-3); font-style: normal; }
 }
 .empty svg { width: 64px; height: 64px; opacity: 0.85; }
 .empty p { margin: 0; max-width: 30ch; }
+
+/* ---------- صفحة المؤلفين ---------- */
+.authors { display: flex; flex-direction: column; gap: 8px; margin: 0; padding: 0; list-style: none; }
+.author-btn {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 10px;
+    width: 100%;
+    min-height: 54px;
+    padding: 0 14px;
+    border: 1px solid var(--hairline);
+    border-radius: 14px;
+    background: var(--white);
+    box-shadow: var(--shadow-1);
+    text-align: start;
+    transition: background var(--t-fast) linear, transform var(--t-fast) var(--ease);
+}
+.author-btn:active { background: var(--ink-5); transform: scale(0.995); }
+.author-name {
+    min-width: 0;
+    font-size: 15.5px;
+    line-height: 24px;
+    font-weight: 600;
+    overflow-wrap: break-word;
+}
+.author-count {
+    flex: 0 0 auto;
+    padding: 3px 10px;
+    border-radius: 999px;
+    background: var(--raised);
+    font-size: 12px;
+    line-height: 18px;
+    font-weight: 600;
+    color: var(--ink-2);
+    font-variant-numeric: tabular-nums;
+}
+.author-btn.is-none .author-name { color: var(--ink-3); }
+.author-btn.is-none .author-count { background: transparent; border: 1px solid var(--hairline); }
 
 /* ---------- النسخة الاحتياطية ---------- */
 .backup {
