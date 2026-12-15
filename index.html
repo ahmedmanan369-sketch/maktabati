@@ -5,8 +5,7 @@
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <title>مكتبتي</title>
 <meta name="color-scheme" content="light dark">
-<meta name="theme-color" content="#fdfcfb" media="(prefers-color-scheme: light)">
-<meta name="theme-color" content="#191513" media="(prefers-color-scheme: dark)">
+<meta name="theme-color" content="#fdfcfb">
 <meta name="description" content="فهرس كتبك الشخصي: سجّل كتبك، وابحث فيها، وصدّر نسخة احتياطية. يعمل دون إنترنت.">
 <link rel="manifest" href="./manifest.json">
 <link rel="icon" href="./icon-192.png" sizes="192x192">
@@ -16,6 +15,25 @@
 <meta name="apple-mobile-web-app-status-bar-style" content="default">
 <meta name="mobile-web-app-capable" content="yes">
 <link rel="stylesheet" href="./app.css">
+<script>
+/* نطبّق المظهر وحجم الخط قبل أول رسم، حتى لا تظهر الصفحة بلون ثم تتبدّل */
+(function () {
+    var theme = 'light';
+    var size = 'm';
+    try {
+        var raw = window.localStorage.getItem('maktabati.prefs.v1');
+        var prefs = raw ? JSON.parse(raw) : null;
+        if (prefs && prefs.theme === 'dark') theme = 'dark';
+        else if (prefs && prefs.theme === 'light') theme = 'light';
+        else if (window.matchMedia && window.matchMedia('(prefers-color-scheme: dark)').matches) theme = 'dark';
+        if (prefs && (prefs.size === 's' || prefs.size === 'l')) size = prefs.size;
+    } catch (err) { /* تبقى القيم الافتراضية */ }
+    document.documentElement.setAttribute('data-theme', theme);
+    document.documentElement.setAttribute('data-size', size);
+    var meta = document.querySelector('meta[name="theme-color"]');
+    if (meta) meta.setAttribute('content', theme === 'dark' ? '#191513' : '#fdfcfb');
+})();
+</script>
 </head>
 <body>
 <main class="app">
@@ -30,7 +48,12 @@
 
     <p class="warn" id="storageWarn" role="alert" hidden></p>
 
-    <div class="viewswitch" id="viewSwitch" role="group" aria-label="التنقل بين الكتب والمؤلفين"></div>
+    <div class="switchrow">
+        <div class="viewswitch" id="viewSwitch" role="group" aria-label="التنقل بين الكتب والمؤلفين والإحصاء"></div>
+        <button type="button" class="gear" id="openSettings" aria-label="الخيارات" title="الخيارات">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><path d="M4 7h9M17 7h3M4 12h3M11 12h9M4 17h11M19 17h1"/><circle cx="15" cy="7" r="2"/><circle cx="9" cy="12" r="2"/><circle cx="17" cy="17" r="2"/></svg>
+        </button>
+    </div>
 
     <div class="view" id="booksView">
 
@@ -40,9 +63,13 @@
         <div class="viewbar">
             <div class="authorbar" id="authorBar" hidden>
                 <span class="authorbar-text" id="authorBarText"></span>
-                <button type="button" class="authorbar-back" id="authorBack" aria-label="إلغاء تصفية المؤلف">رجوع</button>
+                <button type="button" class="authorbar-back" id="authorBack" aria-label="إلغاء التصفية">رجوع</button>
             </div>
-            <div class="sortseg" id="sortSeg" role="group" aria-label="ترتيب الكتب"></div>
+            <div class="viewtools">
+                <button type="button" class="pillbtn" id="tagBtn" aria-label="تصفية بالوسوم">الوسوم</button>
+                <button type="button" class="pillbtn" id="pinBtn" aria-label="ترتيب المثبتة" hidden>المثبتة</button>
+                <div class="sortseg" id="sortSeg" role="group" aria-label="ترتيب الكتب"></div>
+            </div>
         </div>
     </div>
 
@@ -65,6 +92,34 @@
         </div>
     </div>
 
+    <div class="view" id="statsView" hidden>
+        <section class="statscard" aria-labelledby="statsTitle">
+            <h2 class="stats-title" id="statsTitle">أرقام مكتبتك</h2>
+            <p class="stats-total" id="statsTotal"></p>
+            <ul class="stats-status" id="statsStatus"></ul>
+            <div class="stats-tiles">
+                <div class="stats-tile">
+                    <span class="stats-num" id="statsMonth"></span>
+                    <span class="stats-cap">كتاباً أضفتها هذا الشهر</span>
+                </div>
+                <div class="stats-tile">
+                    <span class="stats-num" id="statsAuthors"></span>
+                    <span class="stats-cap">مؤلفاً في مكتبتك</span>
+                </div>
+            </div>
+            <div class="stats-goal" id="statsGoal" hidden>
+                <div class="stats-goal-top">
+                    <span id="statsGoalText"></span>
+                    <span id="statsGoalPct"></span>
+                </div>
+                <div class="stats-goal-bar"><span id="statsGoalFill"></span></div>
+            </div>
+        </section>
+        <div class="empty" id="statsEmpty" hidden>
+            <p id="statsEmptyText"></p>
+        </div>
+    </div>
+
     <section class="backup" aria-labelledby="backupTitle">
         <h2 class="backup-title" id="backupTitle">النسخة الاحتياطية</h2>
         <p class="backup-note">مكتبتك محفوظة على هذا الجهاز فقط، ولا يوجد خادم. صدّر ملف JSON من وقت لآخر حتى لا تفقدها إذا حذفت بيانات المتصفح أو غيّرت الهاتف.</p>
@@ -72,6 +127,7 @@
             <button type="button" class="btn primary" id="exportBtn">تصدير المكتبة (ملف JSON)</button>
             <button type="button" class="btn" id="importBtn">استيراد ملف</button>
             <button type="button" class="btn" id="copyBtn">نسخ المكتبة نصاً</button>
+            <button type="button" class="btn" id="csvBtn">تصدير CSV</button>
             <input id="importFile" type="file" accept="application/json,.json" hidden>
         </div>
         <p class="backup-msg" id="backupMsg" role="status" hidden></p>
@@ -113,6 +169,11 @@
             <input id="fPerson" type="text" autocomplete="off" enterkeyhint="next" placeholder="مِن مَن استعرت الكتاب، أو إلى مَن أعرته">
         </label>
 
+        <label class="field">
+            <span class="label">الوسوم</span>
+            <input id="fTags" type="text" autocomplete="off" enterkeyhint="next" placeholder="مثال: تاريخ، روايات، فلسفة">
+        </label>
+
         <div class="field">
             <span class="label">الحالة</span>
             <div class="seg" id="fStatus" role="group" aria-label="حالة الكتاب"></div>
@@ -128,12 +189,28 @@
             <textarea id="fNote" rows="3" placeholder="مثال: نسخة دار الشروق، الجزء الثاني، نسخة مصورة…"></textarea>
         </label>
 
+        <div class="field">
+            <span class="label">اقتباسات وملاحظات</span>
+            <ul class="quotes" id="fQuotes"></ul>
+            <button type="button" class="btn small" id="addQuote">+ إضافة اقتباس</button>
+        </div>
+
+        <div class="field">
+            <span class="label">التثبيت</span>
+            <button type="button" class="toggle" id="fPin" aria-pressed="false">تثبيت في الأعلى</button>
+        </div>
+
         <label class="field">
             <span class="label">تاريخ الإضافة</span>
             <input id="fDate" type="date">
         </label>
 
         <p class="form-err" id="formErr" role="alert" hidden></p>
+
+        <div class="share-row" id="shareRow" hidden>
+            <button type="button" class="btn small" id="shareBook">مشاركة الكتاب</button>
+            <button type="button" class="btn small" id="copyBook">نسخ التفاصيل</button>
+        </div>
 
         <div class="sheet-actions">
             <button type="submit" class="btn primary" id="saveBtn">حفظ</button>
@@ -148,6 +225,67 @@
         <h2 id="dlgTitle"></h2>
         <p class="dlg-text" id="dlgText"></p>
         <div class="sheet-actions" id="dlgActions"></div>
+    </div>
+</div>
+
+<div class="sheet" id="settings" hidden>
+    <div class="sheet-backdrop" data-set="1"></div>
+    <div class="sheet-panel" role="dialog" aria-modal="true" aria-labelledby="setTitle">
+        <div class="sheet-head">
+            <h2 id="setTitle">الخيارات</h2>
+            <button type="button" class="x" data-set="1" aria-label="إغلاق">✕</button>
+        </div>
+
+        <div class="field">
+            <span class="label">المظهر</span>
+            <div class="seg" id="setTheme" role="group" aria-label="المظهر"></div>
+        </div>
+
+        <div class="field">
+            <span class="label">حجم الخط</span>
+            <div class="seg" id="setSize" role="group" aria-label="حجم الخط"></div>
+        </div>
+
+        <div class="field">
+            <span class="label">عرض الكتب</span>
+            <div class="seg" id="setLayout" role="group" aria-label="عرض الكتب"></div>
+        </div>
+
+        <div class="field">
+            <span class="label">هدف السنة</span>
+            <div class="stepper">
+                <button type="button" class="step" id="goalMinus" aria-label="تقليل الهدف">−</button>
+                <span class="step-value" id="goalValue">0</span>
+                <button type="button" class="step" id="goalPlus" aria-label="زيادة الهدف">+</button>
+                <span class="step-cap">كتاباً في السنة</span>
+            </div>
+        </div>
+
+        <p class="storage-info">الخيارات محفوظة على هذا الجهاز، وتعمل دون إنترنت مثل بقية التطبيق.</p>
+    </div>
+</div>
+
+<div class="sheet" id="tagSheet" hidden>
+    <div class="sheet-backdrop" data-tag="1"></div>
+    <div class="sheet-panel" role="dialog" aria-modal="true" aria-labelledby="tagTitle">
+        <div class="sheet-head">
+            <h2 id="tagTitle">الوسوم</h2>
+            <button type="button" class="x" data-tag="1" aria-label="إغلاق">✕</button>
+        </div>
+        <p class="storage-info">اختر وسماً لعرض كتبه وحدها.</p>
+        <ul class="taglist" id="tagList"></ul>
+    </div>
+</div>
+
+<div class="sheet" id="pinSheet" hidden>
+    <div class="sheet-backdrop" data-pin="1"></div>
+    <div class="sheet-panel" role="dialog" aria-modal="true" aria-labelledby="pinTitle">
+        <div class="sheet-head">
+            <h2 id="pinTitle">ترتيب المثبتة</h2>
+            <button type="button" class="x" data-pin="1" aria-label="إغلاق">✕</button>
+        </div>
+        <p class="storage-info">المثبتة تظهر دائماً في أول القائمة، وترتيبها هنا كما تختاره أنت.</p>
+        <ul class="pinlist" id="pinList"></ul>
     </div>
 </div>
 
