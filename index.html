@@ -38,6 +38,11 @@
 <body>
 <main class="app">
 
+    <div class="printhead" id="printHead">
+        <h1 class="print-title">مكتبتي</h1>
+        <p class="print-meta" id="printMeta"></p>
+    </div>
+
     <header class="head">
         <div class="head-text">
             <h1 class="brand">مكتبتي</h1>
@@ -66,6 +71,7 @@
                 <button type="button" class="authorbar-back" id="authorBack" aria-label="إلغاء التصفية">رجوع</button>
             </div>
             <div class="viewtools">
+                <button type="button" class="pillbtn" id="shelfBtn" aria-label="تصفية بالرف">الرفوف</button>
                 <button type="button" class="pillbtn" id="tagBtn" aria-label="تصفية بالوسوم">الوسوم</button>
                 <button type="button" class="pillbtn" id="pinBtn" aria-label="ترتيب المثبتة" hidden>المثبتة</button>
                 <div class="sortseg" id="sortSeg" role="group" aria-label="ترتيب الكتب"></div>
@@ -114,6 +120,7 @@
                 </div>
                 <div class="stats-goal-bar"><span id="statsGoalFill"></span></div>
             </div>
+            <p class="storage-info" id="statsTime" hidden></p>
         </section>
         <div class="empty" id="statsEmpty" hidden>
             <p id="statsEmptyText"></p>
@@ -128,6 +135,8 @@
             <button type="button" class="btn" id="importBtn">استيراد ملف</button>
             <button type="button" class="btn" id="copyBtn">نسخ المكتبة نصاً</button>
             <button type="button" class="btn" id="csvBtn">تصدير CSV</button>
+            <button type="button" class="btn" id="printBtn">طباعة / حفظ PDF</button>
+            <button type="button" class="btn" id="grBtn">استيراد من Goodreads</button>
             <input id="importFile" type="file" accept="application/json,.json" hidden>
         </div>
         <p class="backup-msg" id="backupMsg" role="status" hidden></p>
@@ -173,6 +182,22 @@
             <span class="label">الوسوم</span>
             <input id="fTags" type="text" autocomplete="off" enterkeyhint="next" placeholder="مثال: تاريخ، روايات، فلسفة">
         </label>
+
+        <div class="field">
+            <span class="label">التقدّم في القراءة</span>
+            <div class="progress-fields">
+                <label class="mini"><span>الصفحة</span><input id="fPage" type="text" inputmode="numeric" autocomplete="off"></label>
+                <label class="mini"><span>من</span><input id="fTotal" type="text" inputmode="numeric" autocomplete="off"></label>
+            </div>
+        </div>
+
+        <div class="field">
+            <span class="label">وقت القراءة</span>
+            <div class="timer-row">
+                <span class="timer-value" id="timerValue"></span>
+                <button type="button" class="btn small" id="timerBtn">بدء القراءة</button>
+            </div>
+        </div>
 
         <div class="field">
             <span class="label">الحالة</span>
@@ -286,6 +311,36 @@
         </div>
         <p class="storage-info">المثبتة تظهر دائماً في أول القائمة، وترتيبها هنا كما تختاره أنت.</p>
         <ul class="pinlist" id="pinList"></ul>
+    </div>
+</div>
+
+<div class="sheet" id="shelfSheet" hidden>
+    <div class="sheet-backdrop" data-shelf="1"></div>
+    <div class="sheet-panel" role="dialog" aria-modal="true" aria-labelledby="shelfTitle">
+        <div class="sheet-head">
+            <h2 id="shelfTitle">الرفوف</h2>
+            <button type="button" class="x" data-shelf="1" aria-label="إغلاق">✕</button>
+        </div>
+        <p class="storage-info">اضغط رفاً لعرض كتبه. اسحب المقبض ↕ لتغيير ترتيب الرفوف كما تريد.</p>
+        <ul class="shelflist" id="shelfList"></ul>
+    </div>
+</div>
+
+<div class="sheet" id="grSheet" hidden>
+    <div class="sheet-backdrop" data-gr="1"></div>
+    <div class="sheet-panel" role="dialog" aria-modal="true" aria-labelledby="grTitle">
+        <div class="sheet-head">
+            <h2 id="grTitle">استيراد من Goodreads</h2>
+            <button type="button" class="x" data-gr="1" aria-label="إغلاق">✕</button>
+        </div>
+        <p class="storage-info">من Goodreads: Account Settings ← Import/Export ← Export Library، ثم الصق محتوى الملف هنا أو اختره من جهازك. لا يحتاج إنترنت.</p>
+        <textarea id="grText" rows="6" placeholder="الصق محتوى ملف goodreads_library_export.csv هنا"></textarea>
+        <div class="share-row">
+            <button type="button" class="btn small" id="grFileBtn">اختيار ملف CSV</button>
+            <button type="button" class="btn small primary" id="grImport">استيراد</button>
+        </div>
+        <input id="grFile" type="file" accept=".csv,text/csv,text/plain" hidden>
+        <p class="backup-msg" id="grMsg" role="status" hidden></p>
     </div>
 </div>
 
