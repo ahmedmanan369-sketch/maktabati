@@ -197,6 +197,71 @@ button:focus-visible, [role="button"]:focus-visible, input:focus-visible, textar
 }
 @media (prefers-color-scheme: dark) { .chip.is-on { color: #14201c; } }
 
+/* ---------- شريط الترتيب ونطاق المؤلف ---------- */
+.viewbar { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; min-height: 32px; }
+.sortseg {
+    display: flex;
+    gap: 2px;
+    flex: 0 0 auto;
+    margin-inline-start: auto;
+    padding: 2px;
+    border: 1px solid var(--hairline);
+    border-radius: 999px;
+    background: var(--white);
+}
+.sortseg button {
+    min-height: 28px;
+    padding: 0 11px;
+    border: 0;
+    border-radius: 999px;
+    background: transparent;
+    font-size: 12.5px;
+    font-weight: 600;
+    color: var(--ink-2);
+    transition: background var(--t-fast) linear, color var(--t-fast) linear, transform var(--t-fast) var(--ease);
+}
+.sortseg button.is-on {
+    background: var(--teal-strong);
+    color: #fff;
+    box-shadow: 0 2px 8px -6px rgba(63, 122, 108, 0.8);
+}
+@media (prefers-color-scheme: dark) { .sortseg button.is-on { color: #14201c; } }
+.sortseg button:active { transform: scale(0.96); }
+
+.authorbar {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    flex: 1 1 auto;
+    min-width: 0;
+    padding: 3px 4px 3px 4px;
+    border-radius: 999px;
+    background: var(--teal-wash);
+}
+.authorbar-text {
+    min-width: 0;
+    padding-inline-start: 8px;
+    font-size: 12.5px;
+    line-height: 18px;
+    font-weight: 600;
+    color: var(--teal-strong);
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+}
+.authorbar-back {
+    flex: 0 0 auto;
+    min-height: 28px;
+    padding: 0 12px;
+    border: 1px solid var(--teal-strong);
+    border-radius: 999px;
+    background: var(--white);
+    color: var(--teal-strong);
+    font-size: 12px;
+    font-weight: 700;
+}
+.authorbar-back:active { background: var(--teal-wash); }
+
 /* ---------- قائمة الكتب ---------- */
 .list { display: flex; flex-direction: column; gap: 10px; margin: 0; padding: 0; list-style: none; }
 .card {
@@ -257,6 +322,22 @@ button:focus-visible, [role="button"]:focus-visible, input:focus-visible, textar
     text-overflow: ellipsis;
 }
 .author:empty { display: none; }
+button.author {
+    align-self: flex-start;
+    max-width: 100%;
+    margin: -3px 0;
+    padding: 3px 0;
+    border: 0;
+    background: none;
+    text-align: start;
+    transition: color var(--t-fast) linear;
+}
+button.author:active { color: var(--teal-strong); }
+@media (hover: hover) {
+    button.author:hover { color: var(--teal-strong); text-decoration: underline; text-underline-offset: 3px; }
+}
+button.author.is-none { color: var(--ink-3); font-style: normal; }
+@media (hover: hover) { button.author.is-none:hover { color: var(--ink-2); } }
 .detail {
     margin: 0;
     font-size: 12.5px;
