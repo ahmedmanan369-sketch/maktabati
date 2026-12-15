@@ -58,8 +58,12 @@
         layout: 'list',
         goal: 0,
         tagFilter: null,
+        shelfFilter: null,
+        shelfOrder: [],
         draftQuotes: [],
         draftPin: false,
+        timerBookId: null,
+        timerInterval: null,
         authorFrom: 'books',
         authorKey: null,
         authorLabel: '',
@@ -98,6 +102,34 @@
 
     function clean(value, max) {
         return typeof value === 'string' ? value.replace(/\s+/g, ' ').trim().slice(0, max) : '';
+    }
+
+    /* أرقام فقط: الصفحة وإجمالي الصفحات */
+    function digitsOnly(value) {
+        return String(value == null ? '' : value).replace(/[^\d]/g, '').slice(0, 6);
+    }
+
+    /* الصفر يُخزَّن كفراغ حتى لا تظهر أشرطة صفرية */
+    function numberText(value) {
+        var text = digitsOnly(value);
+        return Number(text) > 0 ? text : '';
+    }
+
+    function progressPercent(book) {
+        var total = Number(book.progressTotal);
+        var page = Number(book.progressPage);
+        if (!isFinite(total) || total <= 0 || !isFinite(page)) return 0;
+        return Math.max(0, Math.min(100, Math.round((page / total) * 100)));
+    }
+
+    function timeLabel(seconds) {
+        var total = Math.max(0, Math.round(Number(seconds) || 0));
+        var minutes = Math.floor(total / 60);
+        var hours = Math.floor(minutes / 60);
+        minutes = minutes % 60;
+        if (!hours && !minutes) return total + ' ث';
+        if (!hours) return minutes + ' د';
+        return hours + ' س ' + minutes + ' د';
     }
 
     function statusLabel(id) {
@@ -244,7 +276,8 @@
                 theme: state.theme,
                 size: state.size,
                 layout: state.layout,
-                goal: state.goal
+                goal: state.goal,
+                shelfOrder: state.shelfOrder
             }));
         } catch (err) { /* لا مساحة أو تخزين ممنوع: يبقى الاختيار في هذه الجلسة */ }
     }
@@ -298,6 +331,10 @@
             pinned: raw.pinned === true,
             pinOrder: typeof raw.pinOrder === 'number' && isFinite(raw.pinOrder) ? raw.pinOrder : 0,
             quotes: sanitizeQuotes(raw.quotes),
+            progressPage: numberText(raw.progressPage),
+            progressTotal: numberText(raw.progressTotal),
+            readSeconds: typeof raw.readSeconds === 'number' && isFinite(raw.readSeconds) && raw.readSeconds > 0 ? Math.round(raw.readSeconds) : 0,
+            timerStart: typeof raw.timerStart === 'number' && isFinite(raw.timerStart) ? raw.timerStart : null,
             addedAt: isISODate(raw.addedAt) ? raw.addedAt : todayISO(),
             createdAt: typeof raw.createdAt === 'number' && isFinite(raw.createdAt) ? raw.createdAt : Date.now()
         };
@@ -438,6 +475,13 @@
                 if (state.tagFilter === '') {
                     if (book.tags.length) return false;
                 } else if (!hasTag(book, state.tagFilter)) {
+                    return false;
+                }
+            }
+            if (state.shelfFilter !== null) {
+                if (state.shelfFilter === '') {
+                    if (norm(book.shelf)) return false;
+                } else if (norm(book.shelf) !== state.shelfFilter) {
                     return false;
                 }
             }
@@ -595,7 +639,34 @@
             quoteCount.textContent = quoteLabel(book.quotes.length);
             meta.appendChild(quoteCount);
         }
+        var readTime = document.createElement('span');
+        readTime.className = 'read-time';
+        readTime.textContent = book.readSeconds >= 60 ? 'قرأت ' + timeLabel(book.readSeconds) : '';
+        readTime.hidden = !readTime.textContent;
+        meta.appendChild(readTime);
+        var readingNow = document.createElement('span');
+        readingNow.className = 'reading-now';
+        readingNow.textContent = 'يقرأ الآن';
+        readingNow.hidden = !book.timerStart;
+        meta.appendChild(readingNow);
         main.appendChild(meta);
+
+        var percent = progressPercent(book);
+        if (percent > 0) {
+            var prog = document.createElement('div');
+            prog.className = 'prog';
+            var progBar = document.createElement('span');
+            progBar.className = 'prog-bar';
+            var progFill = document.createElement('span');
+            progFill.style.width = percent + '%';
+            progBar.appendChild(progFill);
+            var progText = document.createElement('span');
+            progText.className = 'prog-text';
+            progText.textContent = 'ص ' + book.progressPage + ' / ' + book.progressTotal + ' · ' + percent + '%';
+            prog.appendChild(progBar);
+            prog.appendChild(progText);
+            main.appendChild(prog);
+        }
 
         if (book.note) {
             var note = document.createElement('p');
@@ -694,11 +765,15 @@
         } else if (state.tagFilter !== null) {
             bar.hidden = false;
             $('authorBarText').textContent = state.tagFilter === '' ? 'كتب بلا وسوم' : 'وسم: ' + tagLabel(state.tagFilter);
+        } else if (state.shelfFilter !== null) {
+            bar.hidden = false;
+            $('authorBarText').textContent = state.shelfFilter === '' ? 'كتب بلا رف' : 'رف: ' + shelfLabel(state.shelfFilter);
         } else {
             bar.hidden = true;
         }
 
         $('tagBtn').classList.toggle('is-on', state.tagFilter !== null);
+        $('shelfBtn').classList.toggle('is-on', state.shelfFilter !== null);
         $('pinBtn').hidden = pinnedBooks().length < 2;
     }
 
@@ -787,10 +862,11 @@
     function setView(view) {
         if (state.view === view) return;
         state.view = view;
-        /* التنقل بين الصفحات يبدأ من المكتبة كاملة، بلا تصفية مؤلف أو وسم */
+        /* التنقل بين الصفحات يبدأ من المكتبة كاملة، بلا تصفية مؤلف أو وسم أو رف */
         state.authorKey = null;
         state.authorLabel = '';
         state.tagFilter = null;
+        state.shelfFilter = null;
         state.authorFrom = 'books';
         renderViewSwitch();
         renderViewBar();
@@ -806,6 +882,7 @@
         state.authorKey = key;
         state.authorLabel = label || '';
         state.tagFilter = null;
+        state.shelfFilter = null;
         state.view = 'books';
         renderViewSwitch();
         renderViewBar();
@@ -818,6 +895,7 @@
         state.tagFilter = key;
         state.authorKey = null;
         state.authorLabel = '';
+        state.shelfFilter = null;
         state.authorFrom = 'books';
         state.view = 'books';
         renderViewSwitch();
@@ -841,6 +919,7 @@
         state.authorKey = null;
         state.authorLabel = '';
         state.tagFilter = null;
+        state.shelfFilter = null;
         state.authorFrom = 'books';
         if (hadAuthor && from === 'authors') state.view = 'authors';
         renderViewSwitch();
@@ -949,6 +1028,198 @@
         });
     }
 
+    /* ---------------- الرفوف ---------------- */
+
+    function shelfGroups() {
+        var map = {};
+        var order = [];
+        state.books.forEach(function (book) {
+            var key = norm(book.shelf);
+            if (!key) return;
+            if (!map[key]) {
+                map[key] = { key: key, label: book.shelf, count: 0 };
+                order.push(key);
+            }
+            map[key].count++;
+        });
+        var list = order.map(function (key) { return map[key]; });
+        var rank = {};
+        state.shelfOrder.forEach(function (label, index) { rank[norm(label)] = index; });
+        list.sort(function (a, b) {
+            var ra = rank[a.key] === undefined ? Infinity : rank[a.key];
+            var rb = rank[b.key] === undefined ? Infinity : rank[b.key];
+            if (ra !== rb) return ra - rb;
+            return compareText(norm(a.label), norm(b.label));
+        });
+        return list;
+    }
+
+    function shelfLabel(key) {
+        var groups = shelfGroups();
+        for (var i = 0; i < groups.length; i++) {
+            if (groups[i].key === key) return groups[i].label;
+        }
+        return key;
+    }
+
+    function enableShelfDrag(row, handle, index, count) {
+        var dragging = false;
+        var startY = 0;
+        var startIndex = index;
+        var target = index;
+        var step = 0;
+
+        handle.addEventListener('pointerdown', function (event) {
+            dragging = true;
+            startY = event.clientY;
+            startIndex = Number(row.dataset.index);
+            target = startIndex;
+            step = row.getBoundingClientRect().height + 7;
+            row.classList.add('is-dragging');
+            try { handle.setPointerCapture(event.pointerId); } catch (err) { /* لا شيء */ }
+            event.preventDefault();
+        });
+
+        handle.addEventListener('pointermove', function (event) {
+            if (!dragging) return;
+            var dy = event.clientY - startY;
+            row.style.transform = 'translateY(' + dy + 'px)';
+            var next = startIndex + Math.round(dy / (step || 1));
+            target = Math.max(0, Math.min(count - 1, next));
+        });
+
+        function finish() {
+            if (!dragging) return;
+            dragging = false;
+            row.style.transform = '';
+            row.classList.remove('is-dragging');
+            if (target !== startIndex) moveShelf(startIndex, target);
+        }
+
+        handle.addEventListener('pointerup', finish);
+        handle.addEventListener('pointercancel', finish);
+        handle.addEventListener('lostpointercapture', finish);
+    }
+
+    function moveShelf(from, to) {
+        var labels = shelfGroups().map(function (group) { return group.label; });
+        if (from < 0 || from >= labels.length || to < 0 || to >= labels.length || from === to) return;
+        var moved = labels.splice(from, 1)[0];
+        labels.splice(to, 0, moved);
+        state.shelfOrder = labels;
+        savePrefs();
+        renderShelves();
+        toast('تم ترتيب الرفوف');
+    }
+
+    function renderShelves() {
+        var wrap = $('shelfList');
+        wrap.textContent = '';
+        var groups = shelfGroups();
+        var noShelf = 0;
+        state.books.forEach(function (book) { if (!norm(book.shelf)) noShelf++; });
+
+        if (!groups.length && !noShelf) {
+            var note = document.createElement('li');
+            note.className = 'storage-info';
+            note.textContent = 'لا توجد رفوف بعد. اكتب اسم الرف في نموذج أي كتاب (مثل: المكتب، رف غرفة النوم).';
+            wrap.appendChild(note);
+            return;
+        }
+
+        groups.forEach(function (group, index) {
+            var li = document.createElement('li');
+            var row = document.createElement('div');
+            row.className = 'shelf-row' + (state.shelfFilter === group.key ? ' is-on' : '');
+            row.dataset.index = String(index);
+
+            var open = document.createElement('button');
+            open.type = 'button';
+            open.className = 'shelf-open';
+            var name = document.createElement('span');
+            name.textContent = group.label;
+            var num = document.createElement('span');
+            num.className = 'num';
+            num.textContent = String(group.count);
+            open.appendChild(name);
+            open.appendChild(num);
+            open.addEventListener('click', function () {
+                closeShelves();
+                showShelf(group.key);
+            });
+
+            var handle = document.createElement('button');
+            handle.type = 'button';
+            handle.className = 'drag-handle';
+            handle.textContent = '↕';
+            handle.setAttribute('aria-label', 'تغيير ترتيب ' + group.label);
+            enableShelfDrag(row, handle, index, groups.length);
+
+            row.appendChild(open);
+            row.appendChild(handle);
+            li.appendChild(row);
+            wrap.appendChild(li);
+        });
+
+        if (noShelf) {
+            var noLi = document.createElement('li');
+            var noRow = document.createElement('div');
+            noRow.className = 'shelf-row' + (state.shelfFilter === '' ? ' is-on' : '');
+            var noOpen = document.createElement('button');
+            noOpen.type = 'button';
+            noOpen.className = 'shelf-open';
+            var noName = document.createElement('span');
+            noName.textContent = 'بلا رف';
+            var noNum = document.createElement('span');
+            noNum.className = 'num';
+            noNum.textContent = String(noShelf);
+            noOpen.appendChild(noName);
+            noOpen.appendChild(noNum);
+            noOpen.addEventListener('click', function () {
+                closeShelves();
+                showShelf('');
+            });
+            noRow.appendChild(noOpen);
+            noLi.appendChild(noRow);
+            wrap.appendChild(noLi);
+        }
+    }
+
+    function openShelves() {
+        clearToast();
+        lastFocus = document.activeElement;
+        renderShelves();
+        showSheet($('shelfSheet'));
+        setInert(true);
+        document.body.style.overflow = 'hidden';
+    }
+
+    function closeShelves() {
+        setInert(false);
+        document.body.style.overflow = $('sheet').hidden ? '' : 'hidden';
+        var target = lastFocus && lastFocus !== document.body && document.contains(lastFocus) ? lastFocus : $('shelfBtn');
+        lastFocus = null;
+        hideSheet($('shelfSheet'), function () {
+            if (target && target.focus) {
+                try { target.focus(); } catch (err) { /* لا شيء */ }
+            }
+        });
+    }
+
+    function showShelf(key) {
+        state.shelfFilter = key;
+        state.authorKey = null;
+        state.authorLabel = '';
+        state.tagFilter = null;
+        state.authorFrom = 'books';
+        state.view = 'books';
+        renderViewSwitch();
+        renderViewBar();
+        applyView();
+        renderList(false);
+        focusScopeBack();
+    }
+
     /* ---------------- ترتيب المثبتة ---------------- */
 
     function pinnedBooks() {
@@ -1044,6 +1315,103 @@
         });
     }
 
+    /* ---------------- مؤقت القراءة ---------------- */
+
+    function timerRunning(book) {
+        return !!(book && book.timerStart);
+    }
+
+    function stopOtherTimers(exceptId) {
+        state.books.forEach(function (book) {
+            if (book.id !== exceptId && book.timerStart) {
+                var delta = Math.floor((Date.now() - book.timerStart) / 1000);
+                book.readSeconds = (book.readSeconds || 0) + Math.max(0, delta);
+                book.timerStart = null;
+            }
+        });
+    }
+
+    function paintCardTimer(book) {
+        var node = cardsById[book.id];
+        if (!node) return;
+        var badge = node.querySelector('.reading-now');
+        if (badge) badge.hidden = !book.timerStart;
+        var time = node.querySelector('.read-time');
+        if (time) {
+            time.textContent = book.readSeconds >= 60 ? 'قرأت ' + timeLabel(book.readSeconds) : '';
+            time.hidden = !time.textContent;
+        }
+    }
+
+    function paintTimer() {
+        var book = findBook(state.editingId);
+        var value = $('timerValue');
+        var button = $('timerBtn');
+        if (!book) {
+            value.textContent = 'يُحسب بعد الحفظ';
+            button.textContent = 'بدء القراءة';
+            button.disabled = true;
+            button.classList.remove('is-on');
+            return;
+        }
+        button.disabled = false;
+        var total = book.readSeconds || 0;
+        if (book.timerStart) total += Math.max(0, (Date.now() - book.timerStart) / 1000);
+        value.textContent = total > 0 ? timeLabel(total) : 'لم تسجّل بعد';
+        button.textContent = book.timerStart ? 'إيقاف' : 'بدء القراءة';
+        button.classList.toggle('is-on', !!book.timerStart);
+    }
+
+    function stopTimerTick() {
+        if (state.timerInterval) {
+            clearInterval(state.timerInterval);
+            state.timerInterval = null;
+        }
+    }
+
+    function startTimerTick() {
+        stopTimerTick();
+        state.timerInterval = setInterval(function () {
+            var book = findBook(state.timerBookId);
+            if (!book || !book.timerStart) { stopTimerTick(); return; }
+            var now = Date.now();
+            var delta = Math.floor((now - book.timerStart) / 1000);
+            /* نحفظ كل عشر ثوانٍ، فلا يُحسب وقت كان التطبيق مغلقاً */
+            if (delta >= 10) {
+                book.readSeconds = (book.readSeconds || 0) + delta;
+                book.timerStart = now;
+                persist();
+                paintCardTimer(book);
+            }
+            paintTimer();
+        }, 1000);
+    }
+
+    function toggleTimer() {
+        var book = findBook(state.editingId);
+        if (!book) return;
+        if (book.timerStart) {
+            var delta = Math.floor((Date.now() - book.timerStart) / 1000);
+            book.readSeconds = (book.readSeconds || 0) + Math.max(0, delta);
+            book.timerStart = null;
+            state.timerBookId = null;
+            stopTimerTick();
+            persist();
+            paintTimer();
+            paintCardTimer(book);
+            toast('وقت القراءة: ' + timeLabel(book.readSeconds));
+            return;
+        }
+        stopOtherTimers(book.id);
+        book.timerStart = Date.now();
+        state.timerBookId = book.id;
+        persist();
+        startTimerTick();
+        paintTimer();
+        paintCardTimer(book);
+        toast('بدأنا نحسب وقت القراءة');
+    }
+
     function render() {
         renderChips();
         renderViewBar();
@@ -1111,6 +1479,16 @@
             $('statsGoalFill').style.width = pct + '%';
         } else {
             goalBox.hidden = true;
+        }
+
+        var totalSeconds = 0;
+        state.books.forEach(function (book) { totalSeconds += book.readSeconds || 0; });
+        var timeLine = $('statsTime');
+        if (totalSeconds >= 60) {
+            timeLine.hidden = false;
+            timeLine.textContent = 'إجمالي وقت القراءة المسجّل: ' + timeLabel(totalSeconds);
+        } else {
+            timeLine.hidden = true;
         }
 
         var empty = $('statsEmpty');
@@ -1328,6 +1706,8 @@
         $('fPerson').value = book ? book.person : '';
         $('fNote').value = book ? book.note : '';
         $('fTags').value = book ? book.tags.join('، ') : '';
+        $('fPage').value = book ? book.progressPage : '';
+        $('fTotal').value = book ? book.progressTotal : '';
         $('fDate').value = book ? book.addedAt : todayISO();
         state.draftPin = book ? book.pinned === true : false;
         state.draftQuotes = book ? book.quotes.map(function (quote) {
@@ -1338,6 +1718,7 @@
         buildStars();
         buildQuoteRows();
         paintPin();
+        paintTimer();
         $('shareRow').hidden = !book;
 
         showSheet($('sheet'));
@@ -1381,6 +1762,8 @@
             tags: parseTagsInput($('fTags').value),
             pinned: state.draftPin === true,
             quotes: sanitizeQuotes(state.draftQuotes),
+            progressPage: numberText($('fPage').value),
+            progressTotal: numberText($('fTotal').value),
             addedAt: isISODate(date) ? date : todayISO()
         };
 
@@ -1397,6 +1780,8 @@
                     existing.rating = data.rating;
                     existing.tags = data.tags;
                     existing.quotes = data.quotes;
+                    existing.progressPage = data.progressPage;
+                    existing.progressTotal = data.progressTotal;
                     if (data.pinned && !existing.pinned) existing.pinOrder = -1;
                     existing.pinned = data.pinned;
                     existing.addedAt = data.addedAt;
@@ -1417,6 +1802,8 @@
                 pinned: data.pinned,
                 pinOrder: data.pinned ? -1 : 0,
                 quotes: data.quotes,
+                progressPage: data.progressPage,
+                progressTotal: data.progressTotal,
                 addedAt: data.addedAt,
                 createdAt: Date.now()
             });
@@ -1960,20 +2347,153 @@
                 msg.hidden = false;
                 return;
             }
-            state.pendingImport = cleanBooks;
-            var skippedNote = skipped ? '\n\nوسيُتجاهل ' + lineLabel(skipped) + ' في الملف بلا عنوان صالح.' : '';
-            openDialog({
-                title: 'استيراد المكتبة',
-                text: 'الملف يحتوي على ' + countObj(cleanBooks.length) + '، ومكتبتك الحالية تحتوي على ' + countObj(state.books.length) + '.' + skippedNote +
-                    '\n\n«استبدال الكل» يحذف مكتبتك الحالية ويستبدلها بما في الملف. «إضافة الجديدة» يُبقي كتبك ويضيف غير الموجود منها.',
-                actions: [
-                    { label: 'استبدال الكل', cls: 'btn danger', onClick: function () { applyImport('replace'); } },
-                    { label: 'إضافة الجديدة', cls: 'btn primary', onClick: function () { applyImport('merge'); } },
-                    { label: 'إلغاء', cls: 'btn', onClick: closeDialog }
-                ]
-            });
+            offerImport(cleanBooks, skipped);
         };
         reader.readAsText(file);
+    }
+
+    function offerImport(cleanBooks, skipped) {
+        state.pendingImport = cleanBooks;
+        var skippedNote = skipped ? '\n\nوسيُتجاهل ' + lineLabel(skipped) + ' في الملف بلا عنوان صالح.' : '';
+        openDialog({
+            title: 'استيراد المكتبة',
+            text: 'الملف يحتوي على ' + countObj(cleanBooks.length) + '، ومكتبتك الحالية تحتوي على ' + countObj(state.books.length) + '.' + skippedNote +
+                '\n\n«استبدال الكل» يحذف مكتبتك الحالية ويستبدلها بما في الملف. «إضافة الجديدة» يُبقي كتبك ويضيف غير الموجود منها.',
+            actions: [
+                { label: 'استبدال الكل', cls: 'btn danger', onClick: function () { applyImport('replace'); } },
+                { label: 'إضافة الجديدة', cls: 'btn primary', onClick: function () { applyImport('merge'); } },
+                { label: 'إلغاء', cls: 'btn', onClick: closeDialog }
+            ]
+        });
+    }
+
+    /* ---------------- استيراد من Goodreads ---------------- */
+
+    /* قارئ CSV يراعي الحقول المحاطة بعلامات تنصيص والأسطر داخلها */
+    function parseCsvRows(text) {
+        var rows = [];
+        var row = [];
+        var field = '';
+        var inQuotes = false;
+        var i = 0;
+        while (i < text.length) {
+            var ch = text.charAt(i);
+            if (inQuotes) {
+                if (ch === '"') {
+                    if (text.charAt(i + 1) === '"') { field += '"'; i += 2; continue; }
+                    inQuotes = false;
+                    i++;
+                    continue;
+                }
+                field += ch;
+                i++;
+                continue;
+            }
+            if (ch === '"') { inQuotes = true; i++; continue; }
+            if (ch === ',') { row.push(field); field = ''; i++; continue; }
+            if (ch === '\r') { i++; continue; }
+            if (ch === '\n') { row.push(field); rows.push(row); row = []; field = ''; i++; continue; }
+            field += ch;
+            i++;
+        }
+        if (field !== '' || row.length) { row.push(field); rows.push(row); }
+        return rows;
+    }
+
+    function goodreadsBooks(text) {
+        var rows = parseCsvRows(String(text || '').replace(/^\ufeff/, ''));
+        if (rows.length < 2) return [];
+        var header = rows[0].map(function (cell) { return norm(cell); });
+        function col(name) { return header.indexOf(norm(name)); }
+        var iTitle = col('title');
+        var iAuthor = col('author');
+        var iRating = col('my rating');
+        var iShelf = col('exclusive shelf');
+        var iShelves = col('bookshelves');
+        var iPages = col('number of pages');
+        var iDate = col('date added');
+        if (iTitle < 0) return [];
+
+        var out = [];
+        for (var i = 1; i < rows.length; i++) {
+            var cells = rows[i];
+            if (!cells || !cells.length) continue;
+            var title = clean(cells[iTitle] || '', 300);
+            if (!title) continue;
+            var shelf = (cells[iShelf] || '').trim();
+            var status = shelf === 'read' ? 'done' : (shelf === 'currently-reading' ? 'reading' : 'own');
+            var tags = (cells[iShelves] || '').split(',').map(function (tag) { return clean(tag, 24); }).filter(Boolean);
+            var rating = iRating >= 0 ? Number(String(cells[iRating] || '').trim()) || 0 : 0;
+            var pages = iPages >= 0 ? digitsOnly(cells[iPages] || '') : '';
+            var date = iDate >= 0 ? String(cells[iDate] || '').trim().replace(/\//g, '-') : '';
+            var book = sanitizeBook({
+                title: title,
+                author: iAuthor >= 0 ? clean(cells[iAuthor] || '', 200) : '',
+                status: status,
+                rating: rating,
+                tags: tags,
+                progressTotal: pages,
+                addedAt: /^\d{4}-\d{2}-\d{2}$/.test(date) ? date : ''
+            });
+            if (book) out.push(book);
+        }
+        return out;
+    }
+
+    function openGr() {
+        clearToast();
+        lastFocus = document.activeElement;
+        $('grMsg').hidden = true;
+        showSheet($('grSheet'));
+        setInert(true);
+        document.body.style.overflow = 'hidden';
+    }
+
+    function closeGr(done) {
+        setInert(false);
+        document.body.style.overflow = $('sheet').hidden ? '' : 'hidden';
+        var target = lastFocus && lastFocus !== document.body && document.contains(lastFocus) ? lastFocus : $('grBtn');
+        lastFocus = null;
+        hideSheet($('grSheet'), function () {
+            if (target && target.focus) {
+                try { target.focus(); } catch (err) { /* لا شيء */ }
+            }
+            if (done) done();
+        });
+    }
+
+    function runGoodreadsImport() {
+        var text = $('grText').value;
+        var books = goodreadsBooks(text);
+        if (!books.length) {
+            var msg = $('grMsg');
+            msg.textContent = 'لم أجد كتباً في هذا النص. تأكد أنك لصقت ملف goodreads_library_export.csv كما هو.';
+            msg.hidden = false;
+            return;
+        }
+        closeGr(function () { offerImport(books, 0); });
+    }
+
+    /* ---------------- الطباعة / PDF ---------------- */
+
+    function printLibrary() {
+        if (state.view !== 'books') {
+            state.view = 'books';
+            renderViewSwitch();
+            applyView();
+        }
+        state.authorKey = null;
+        state.authorLabel = '';
+        state.tagFilter = null;
+        state.shelfFilter = null;
+        state.filter = 'all';
+        renderChips();
+        renderViewBar();
+        renderList(false);
+        $('printMeta').textContent = countLabel(state.books.length) + ' · ' + fmtDate(todayISO());
+        setTimeout(function () {
+            try { window.print(); } catch (err) { toast('تعذّر فتح نافذة الطباعة'); }
+        }, 180);
     }
 
     function applyImport(mode) {
@@ -2043,7 +2563,29 @@
         $('authorBack').addEventListener('click', clearScope);
         $('openSettings').addEventListener('click', openSettings);
         $('tagBtn').addEventListener('click', openTags);
+        $('shelfBtn').addEventListener('click', openShelves);
         $('pinBtn').addEventListener('click', openPins);
+        $('printBtn').addEventListener('click', printLibrary);
+        $('grBtn').addEventListener('click', openGr);
+        $('grImport').addEventListener('click', runGoodreadsImport);
+        $('grFileBtn').addEventListener('click', function () { $('grFile').click(); });
+        $('grFile').addEventListener('change', function (event) {
+            var file = event.target.files && event.target.files[0];
+            event.target.value = '';
+            if (!file) return;
+            var reader = new FileReader();
+            reader.onerror = function () {
+                var msg = $('grMsg');
+                msg.textContent = 'تعذّرت قراءة الملف.';
+                msg.hidden = false;
+            };
+            reader.onload = function () {
+                $('grText').value = String(reader.result || '').slice(0, 400000);
+                runGoodreadsImport();
+            };
+            reader.readAsText(file);
+        });
+        $('timerBtn').addEventListener('click', toggleTimer);
         $('addQuote').addEventListener('click', function () {
             state.draftQuotes.push({ id: newId(), text: '', page: '' });
             buildQuoteRows();
@@ -2093,6 +2635,12 @@
         Array.prototype.forEach.call(document.querySelectorAll('[data-pin]'), function (node) {
             node.addEventListener('click', closePins);
         });
+        Array.prototype.forEach.call(document.querySelectorAll('[data-shelf]'), function (node) {
+            node.addEventListener('click', closeShelves);
+        });
+        Array.prototype.forEach.call(document.querySelectorAll('[data-gr]'), function (node) {
+            node.addEventListener('click', function () { closeGr(); });
+        });
         var backdrop = document.querySelector('#dialog [data-dlg]');
         if (backdrop) backdrop.addEventListener('click', closeDialog);
 
@@ -2110,6 +2658,8 @@
             if (!$('dialog').hidden) { closeDialog(); return; }
             if (!$('settings').hidden) { closeSettings(); return; }
             if (!$('tagSheet').hidden) { closeTags(); return; }
+            if (!$('shelfSheet').hidden) { closeShelves(); return; }
+            if (!$('grSheet').hidden) { closeGr(); return; }
             if (!$('pinSheet').hidden) { closePins(); return; }
             if (!$('sheet').hidden) closeEditor();
         });
@@ -2125,7 +2675,14 @@
             if (prefs.size === 's' || prefs.size === 'm' || prefs.size === 'l') state.size = prefs.size;
             if (prefs.layout === 'list' || prefs.layout === 'grid') state.layout = prefs.layout;
             if (typeof prefs.goal === 'number' && isFinite(prefs.goal) && prefs.goal >= 0) state.goal = Math.min(200, Math.round(prefs.goal));
+            if (Array.isArray(prefs.shelfOrder)) state.shelfOrder = prefs.shelfOrder.filter(function (label) { return typeof label === 'string'; });
         }
+        /* أي مؤقت كان يعمل قبل إغلاق التطبيق يُغلق الآن، فلا يُحسب وقت لم نره */
+        var hadOpenTimer = false;
+        state.books.forEach(function (book) {
+            if (book.timerStart) { book.timerStart = null; hadOpenTimer = true; }
+        });
+        if (hadOpenTimer) persist();
         applyAppearance();
         try {
             var scheme = window.matchMedia('(prefers-color-scheme: dark)');
