@@ -26,7 +26,24 @@
     /* الصفحتان داخل التطبيق: الكتب والمؤلفون */
     var VIEWS = [
         { id: 'books', label: 'الكتب' },
-        { id: 'authors', label: 'المؤلفون' }
+        { id: 'authors', label: 'المؤلفون' },
+        { id: 'stats', label: 'الإحصاء' }
+    ];
+
+    /* خيارات العرض التي يبدّلها بنفسه */
+    var THEMES = [
+        { id: 'auto', label: 'النظام' },
+        { id: 'light', label: 'فاتح' },
+        { id: 'dark', label: 'داكن' }
+    ];
+    var SIZES = [
+        { id: 's', label: 'صغير' },
+        { id: 'm', label: 'عادي' },
+        { id: 'l', label: 'كبير' }
+    ];
+    var LAYOUTS = [
+        { id: 'list', label: 'قائمة' },
+        { id: 'grid', label: 'شبكة' }
     ];
 
     var $ = function (id) { return document.getElementById(id); };
@@ -36,6 +53,13 @@
         filter: 'all',
         sort: 'recent',
         view: 'books',
+        theme: 'auto',
+        size: 'm',
+        layout: 'list',
+        goal: 0,
+        tagFilter: null,
+        draftQuotes: [],
+        draftPin: false,
         authorFrom: 'books',
         authorKey: null,
         authorLabel: '',
@@ -136,6 +160,14 @@
         return n + ' كتاباً';
     }
 
+    /* صيغة تُستعمل مع كلمة «اقتباس» */
+    function quoteLabel(n) {
+        if (n === 1) return 'اقتباس واحد';
+        if (n === 2) return 'اقتباسان';
+        if (n <= 10) return n + ' اقتباسات';
+        return n + ' اقتباساً';
+    }
+
     /* صيغة تُستعمل مع كلمة «سطر» */
     function lineLabel(n) {
         if (n === 1) return 'سطر واحد';
@@ -207,8 +239,35 @@
 
     function savePrefs() {
         try {
-            window.localStorage.setItem(PREFS_KEY, JSON.stringify({ sort: state.sort }));
+            window.localStorage.setItem(PREFS_KEY, JSON.stringify({
+                sort: state.sort,
+                theme: state.theme,
+                size: state.size,
+                layout: state.layout,
+                goal: state.goal
+            }));
         } catch (err) { /* لا مساحة أو تخزين ممنوع: يبقى الاختيار في هذه الجلسة */ }
+    }
+
+    /* المظهر المطلوب: صريح أو حسب إعداد الجهاز */
+    function resolvedTheme() {
+        if (state.theme === 'dark' || state.theme === 'light') return state.theme;
+        try {
+            return window.matchMedia && window.matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'light';
+        } catch (err) {
+            return 'light';
+        }
+    }
+
+    function applyAppearance() {
+        var theme = resolvedTheme();
+        var root = document.documentElement;
+        root.setAttribute('data-theme', theme);
+        root.setAttribute('data-size', state.size);
+        var meta = document.querySelector('meta[name="theme-color"]');
+        if (meta) meta.setAttribute('content', theme === 'dark' ? '#191513' : '#fdfcfb');
+        var list = $('list');
+        if (list) list.classList.toggle('is-grid', state.layout === 'grid');
     }
 
     function storageAvailable() {
@@ -235,9 +294,50 @@
             note: typeof raw.note === 'string' ? raw.note.trim().slice(0, 2000) : '',
             status: isStatus(raw.status) ? raw.status : 'own',
             rating: clampRating(raw.rating),
+            tags: sanitizeTags(raw.tags),
+            pinned: raw.pinned === true,
+            pinOrder: typeof raw.pinOrder === 'number' && isFinite(raw.pinOrder) ? raw.pinOrder : 0,
+            quotes: sanitizeQuotes(raw.quotes),
             addedAt: isISODate(raw.addedAt) ? raw.addedAt : todayISO(),
             createdAt: typeof raw.createdAt === 'number' && isFinite(raw.createdAt) ? raw.createdAt : Date.now()
         };
+    }
+
+    /* وسوم: بلا تكرار، حتى ثمانية، وكل وسم قصير */
+    function sanitizeTags(raw) {
+        var out = [];
+        var seen = {};
+        if (!Array.isArray(raw)) return out;
+        for (var i = 0; i < raw.length && out.length < 8; i++) {
+            var tag = clean(raw[i], 24);
+            var key = norm(tag);
+            if (!tag || seen[key]) continue;
+            seen[key] = true;
+            out.push(tag);
+        }
+        return out;
+    }
+
+    function parseTagsInput(value) {
+        return sanitizeTags(String(value == null ? '' : value).split(/[،,\n]+/));
+    }
+
+    /* اقتباسات: لكل واحد نص ورقم صفحة اختياري */
+    function sanitizeQuotes(raw) {
+        var out = [];
+        if (!Array.isArray(raw)) return out;
+        for (var i = 0; i < raw.length && out.length < 20; i++) {
+            var item = raw[i];
+            if (!item || typeof item !== 'object') continue;
+            var text = clean(item.text, 600);
+            if (!text) continue;
+            out.push({
+                id: typeof item.id === 'string' && item.id ? item.id.slice(0, 40) : newId(),
+                text: text,
+                page: clean(item.page, 12)
+            });
+        }
+        return out;
     }
 
     function load() {
@@ -320,7 +420,12 @@
     }
 
     function sortBooks(list) {
-        list.sort(state.sort === 'title' ? byTitle : byNewest);
+        list.sort(function (a, b) {
+            /* المثبتة في الأعلى دائماً، وبترتيبها اليدوي */
+            if (a.pinned !== b.pinned) return a.pinned ? -1 : 1;
+            if (a.pinned && b.pinned && a.pinOrder !== b.pinOrder) return a.pinOrder - b.pinOrder;
+            return state.sort === 'title' ? byTitle(a, b) : byNewest(a, b);
+        });
         return list;
     }
 
@@ -329,14 +434,30 @@
         var out = state.books.filter(function (book) {
             if (state.filter !== 'all' && book.status !== state.filter) return false;
             if (state.authorKey !== null && norm(book.author) !== state.authorKey) return false;
+            if (state.tagFilter !== null) {
+                if (state.tagFilter === '') {
+                    if (book.tags.length) return false;
+                } else if (!hasTag(book, state.tagFilter)) {
+                    return false;
+                }
+            }
             if (!tokens.length) return true;
-            var hay = norm(book.title) + ' ' + norm(book.author) + ' ' + norm(book.shelf) + ' ' + norm(book.person);
-            for (var i = 0; i < tokens.length; i++) {
-                if (hay.indexOf(tokens[i]) === -1) return false;
+            var hay = norm(book.title) + ' ' + norm(book.author) + ' ' + norm(book.shelf) + ' ' + norm(book.person) +
+                ' ' + norm(book.tags.join(' ')) + ' ' + norm(book.note);
+            for (var i = 0; i < book.quotes.length; i++) hay += ' ' + norm(book.quotes[i].text);
+            for (var t = 0; t < tokens.length; t++) {
+                if (hay.indexOf(tokens[t]) === -1) return false;
             }
             return true;
         });
         return sortBooks(out);
+    }
+
+    function hasTag(book, key) {
+        for (var i = 0; i < book.tags.length; i++) {
+            if (norm(book.tags[i]) === key) return true;
+        }
+        return false;
     }
 
     function renderChips() {
@@ -377,7 +498,7 @@
 
     function bookCard(book) {
         var li = document.createElement('li');
-        li.className = 'card';
+        li.className = 'card' + (book.pinned ? ' is-pinned' : '');
         li.setAttribute('data-id', book.id);
 
         var main = document.createElement('div');
@@ -392,6 +513,15 @@
         var title = document.createElement('h3');
         title.className = 'title';
         title.textContent = book.title;
+
+        if (book.pinned) {
+            var pin = document.createElement('span');
+            pin.className = 'pin';
+            pin.textContent = '★';
+            pin.setAttribute('aria-label', 'مثبّت');
+            pin.title = 'مثبّت';
+            top.appendChild(pin);
+        }
 
         var pill = document.createElement('span');
         pill.className = 'pill ' + book.status;
@@ -425,6 +555,24 @@
         author.addEventListener('keydown', function (event) { event.stopPropagation(); });
         main.appendChild(author);
 
+        if (book.tags.length) {
+            var tags = document.createElement('div');
+            tags.className = 'tags';
+            book.tags.slice(0, 3).forEach(function (tag) {
+                var chip = document.createElement('span');
+                chip.className = 'tag';
+                chip.textContent = tag;
+                tags.appendChild(chip);
+            });
+            if (book.tags.length > 3) {
+                var more = document.createElement('span');
+                more.className = 'tag';
+                more.textContent = '+' + (book.tags.length - 3);
+                tags.appendChild(more);
+            }
+            main.appendChild(tags);
+        }
+
         if (book.shelf) main.appendChild(detailLine('shelf', 'الرف:', book.shelf));
         if (book.person) main.appendChild(detailLine('person', personLabel(book.status), book.person));
 
@@ -441,6 +589,12 @@
         date.className = 'date';
         date.textContent = fmtDate(book.addedAt);
         meta.appendChild(date);
+        if (book.quotes.length) {
+            var quoteCount = document.createElement('span');
+            quoteCount.className = 'quotes-count';
+            quoteCount.textContent = quoteLabel(book.quotes.length);
+            meta.appendChild(quoteCount);
+        }
         main.appendChild(meta);
 
         if (book.note) {
@@ -534,12 +688,18 @@
         });
 
         var bar = $('authorBar');
-        if (state.authorKey === null) {
+        if (state.authorKey !== null) {
+            bar.hidden = false;
+            $('authorBarText').textContent = state.authorKey ? 'كتب ' + state.authorLabel : 'كتب بلا مؤلف';
+        } else if (state.tagFilter !== null) {
+            bar.hidden = false;
+            $('authorBarText').textContent = state.tagFilter === '' ? 'كتب بلا وسوم' : 'وسم: ' + tagLabel(state.tagFilter);
+        } else {
             bar.hidden = true;
-            return;
         }
-        bar.hidden = false;
-        $('authorBarText').textContent = state.authorKey ? 'كتب ' + state.authorLabel : 'كتب بلا مؤلف';
+
+        $('tagBtn').classList.toggle('is-on', state.tagFilter !== null);
+        $('pinBtn').hidden = pinnedBooks().length < 2;
     }
 
     /* ---------------- صفحة المؤلفين ---------------- */
@@ -619,22 +779,24 @@
     }
 
     function applyView() {
-        var books = state.view === 'books';
-        $('booksView').hidden = !books;
-        $('authorsView').hidden = books;
+        $('booksView').hidden = state.view !== 'books';
+        $('authorsView').hidden = state.view !== 'authors';
+        $('statsView').hidden = state.view !== 'stats';
     }
 
     function setView(view) {
         if (state.view === view) return;
         state.view = view;
-        /* التنقل بين الصفحتين يبدأ من المكتبة كاملة، بلا تصفية مؤلف */
+        /* التنقل بين الصفحات يبدأ من المكتبة كاملة، بلا تصفية مؤلف أو وسم */
         state.authorKey = null;
         state.authorLabel = '';
+        state.tagFilter = null;
         state.authorFrom = 'books';
         renderViewSwitch();
         renderViewBar();
         applyView();
         if (view === 'authors') renderAuthors();
+        else if (view === 'stats') renderStats();
         else renderList(false);
         window.scrollTo(0, 0);
     }
@@ -643,11 +805,29 @@
         state.authorFrom = state.view;
         state.authorKey = key;
         state.authorLabel = label || '';
+        state.tagFilter = null;
         state.view = 'books';
         renderViewSwitch();
         renderViewBar();
         applyView();
         renderList(false);
+        focusScopeBack();
+    }
+
+    function showTag(key) {
+        state.tagFilter = key;
+        state.authorKey = null;
+        state.authorLabel = '';
+        state.authorFrom = 'books';
+        state.view = 'books';
+        renderViewSwitch();
+        renderViewBar();
+        applyView();
+        renderList(false);
+        focusScopeBack();
+    }
+
+    function focusScopeBack() {
         window.scrollTo(0, 0);
         var back = $('authorBack');
         if (back) {
@@ -655,12 +835,14 @@
         }
     }
 
-    function clearAuthor() {
+    function clearScope() {
         var from = state.authorFrom;
+        var hadAuthor = state.authorKey !== null;
         state.authorKey = null;
         state.authorLabel = '';
+        state.tagFilter = null;
         state.authorFrom = 'books';
-        if (from === 'authors') state.view = 'authors';
+        if (hadAuthor && from === 'authors') state.view = 'authors';
         renderViewSwitch();
         renderViewBar();
         applyView();
@@ -668,13 +850,346 @@
         else renderList(false);
     }
 
+    /* ---------------- الوسوم ---------------- */
+
+    function tagGroups() {
+        var map = {};
+        var order = [];
+        state.books.forEach(function (book) {
+            book.tags.forEach(function (tag) {
+                var key = norm(tag);
+                if (!key) return;
+                if (!map[key]) {
+                    map[key] = { key: key, label: tag, count: 0 };
+                    order.push(key);
+                }
+                map[key].count++;
+            });
+        });
+        var list = order.map(function (key) { return map[key]; });
+        list.sort(function (a, b) { return compareText(norm(a.label), norm(b.label)); });
+        return list;
+    }
+
+    function tagLabel(key) {
+        var groups = tagGroups();
+        for (var i = 0; i < groups.length; i++) {
+            if (groups[i].key === key) return groups[i].label;
+        }
+        return key;
+    }
+
+    function renderTags() {
+        var wrap = $('tagList');
+        wrap.textContent = '';
+        var groups = tagGroups();
+        var untagged = 0;
+        state.books.forEach(function (book) { if (!book.tags.length) untagged++; });
+
+        if (!groups.length && !untagged) {
+            var note = document.createElement('li');
+            note.className = 'storage-info';
+            note.textContent = 'لا توجد وسوم بعد. أضف وسماً لأي كتاب من نموذج التعديل.';
+            wrap.appendChild(note);
+            return;
+        }
+
+        function addRow(label, count, key, isOn) {
+            var li = document.createElement('li');
+            var button = document.createElement('button');
+            button.type = 'button';
+            button.className = 'tag-row' + (isOn ? ' is-on' : '');
+            button.setAttribute('aria-pressed', isOn ? 'true' : 'false');
+            var name = document.createElement('span');
+            name.textContent = label;
+            var num = document.createElement('span');
+            num.className = 'num';
+            num.textContent = String(count);
+            button.appendChild(name);
+            button.appendChild(num);
+            button.addEventListener('click', function () {
+                closeTags();
+                if (key === null) {
+                    state.tagFilter = null;
+                    renderViewBar();
+                    renderList(false);
+                } else {
+                    showTag(key);
+                }
+            });
+            li.appendChild(button);
+            wrap.appendChild(li);
+        }
+
+        addRow('كل الكتب', state.books.length, null, state.tagFilter === null);
+        groups.forEach(function (group) {
+            addRow(group.label, group.count, group.key, state.tagFilter === group.key);
+        });
+        if (untagged) addRow('بلا وسوم', untagged, '', state.tagFilter === '');
+    }
+
+    function openTags() {
+        clearToast();
+        lastFocus = document.activeElement;
+        renderTags();
+        showSheet($('tagSheet'));
+        setInert(true);
+        document.body.style.overflow = 'hidden';
+    }
+
+    function closeTags() {
+        setInert(false);
+        document.body.style.overflow = $('sheet').hidden ? '' : 'hidden';
+        var target = lastFocus && lastFocus !== document.body && document.contains(lastFocus) ? lastFocus : $('tagBtn');
+        lastFocus = null;
+        hideSheet($('tagSheet'), function () {
+            if (target && target.focus) {
+                try { target.focus(); } catch (err) { /* لا شيء */ }
+            }
+        });
+    }
+
+    /* ---------------- ترتيب المثبتة ---------------- */
+
+    function pinnedBooks() {
+        return state.books.filter(function (book) { return book.pinned; }).sort(function (a, b) {
+            if (a.pinOrder !== b.pinOrder) return a.pinOrder - b.pinOrder;
+            return byNewest(a, b);
+        });
+    }
+
+    function normalizePins() {
+        pinnedBooks().forEach(function (book, index) { book.pinOrder = index; });
+    }
+
+    function renderPins() {
+        var wrap = $('pinList');
+        wrap.textContent = '';
+        var list = pinnedBooks();
+        if (!list.length) {
+            var note = document.createElement('li');
+            note.className = 'storage-info';
+            note.textContent = 'لا يوجد كتاب مثبت بعد. افتح أي كتاب واختر «تثبيت في الأعلى» ليظهر أول القائمة.';
+            wrap.appendChild(note);
+            return;
+        }
+        list.forEach(function (book, index) {
+            var li = document.createElement('li');
+            var row = document.createElement('div');
+            row.className = 'pin-row';
+
+            var name = document.createElement('span');
+            name.className = 'pin-title';
+            name.textContent = book.title;
+
+            var move = document.createElement('div');
+            move.className = 'pin-move';
+            var up = document.createElement('button');
+            up.type = 'button';
+            up.textContent = '↑';
+            up.setAttribute('aria-label', 'تقديم ' + book.title);
+            up.disabled = index === 0;
+            up.addEventListener('click', function () { movePin(book.id, -1); });
+            var down = document.createElement('button');
+            down.type = 'button';
+            down.textContent = '↓';
+            down.setAttribute('aria-label', 'تأخير ' + book.title);
+            down.disabled = index === list.length - 1;
+            down.addEventListener('click', function () { movePin(book.id, 1); });
+            move.appendChild(up);
+            move.appendChild(down);
+
+            row.appendChild(name);
+            row.appendChild(move);
+            li.appendChild(row);
+            wrap.appendChild(li);
+        });
+    }
+
+    function movePin(id, delta) {
+        var list = pinnedBooks();
+        var index = -1;
+        for (var i = 0; i < list.length; i++) {
+            if (list[i].id === id) { index = i; break; }
+        }
+        var target = index + delta;
+        if (index < 0 || target < 0 || target >= list.length) return;
+        list.forEach(function (book, i) { book.pinOrder = i; });
+        var swap = list[index].pinOrder;
+        list[index].pinOrder = list[target].pinOrder;
+        list[target].pinOrder = swap;
+        persist();
+        renderPins();
+        renderList(true);
+    }
+
+    function openPins() {
+        clearToast();
+        lastFocus = document.activeElement;
+        renderPins();
+        showSheet($('pinSheet'));
+        setInert(true);
+        document.body.style.overflow = 'hidden';
+    }
+
+    function closePins() {
+        setInert(false);
+        document.body.style.overflow = $('sheet').hidden ? '' : 'hidden';
+        var target = lastFocus && lastFocus !== document.body && document.contains(lastFocus) ? lastFocus : $('pinBtn');
+        lastFocus = null;
+        hideSheet($('pinSheet'), function () {
+            if (target && target.focus) {
+                try { target.focus(); } catch (err) { /* لا شيء */ }
+            }
+        });
+    }
+
     function render() {
         renderChips();
         renderViewBar();
         renderViewSwitch();
         applyView();
+        applyAppearance();
         if (state.view === 'authors') renderAuthors();
+        else if (state.view === 'stats') renderStats();
         else renderList(true);
+    }
+
+    /* ---------------- صفحة الإحصاء ---------------- */
+
+    function renderStats() {
+        var total = state.books.length;
+        var counts = {};
+        STATUSES.forEach(function (status) { counts[status.id] = 0; });
+        var month = todayISO().slice(0, 7);
+        var thisMonth = 0;
+        state.books.forEach(function (book) {
+            if (counts[book.status] != null) counts[book.status]++;
+            if (book.addedAt && book.addedAt.slice(0, 7) === month) thisMonth++;
+        });
+        var authors = authorGroups().filter(function (group) { return group.key !== ''; }).length;
+
+        $('statsTotal').textContent = countLabel(total);
+        $('count').textContent = countLabel(total);
+
+        var wrap = $('statsStatus');
+        wrap.textContent = '';
+        STATUSES.forEach(function (status) {
+            var li = document.createElement('li');
+            li.className = 'stats-row ' + status.id;
+
+            var label = document.createElement('span');
+            label.className = 'stats-row-label';
+            label.textContent = status.label;
+
+            var bar = document.createElement('span');
+            bar.className = 'stats-row-bar';
+            var fill = document.createElement('span');
+            fill.style.width = total ? Math.round((counts[status.id] / total) * 100) + '%' : '0%';
+            bar.appendChild(fill);
+
+            var num = document.createElement('span');
+            num.className = 'stats-row-num';
+            num.textContent = String(counts[status.id]);
+
+            li.appendChild(label);
+            li.appendChild(bar);
+            li.appendChild(num);
+            wrap.appendChild(li);
+        });
+
+        $('statsMonth').textContent = String(thisMonth);
+        $('statsAuthors').textContent = String(authors);
+
+        var done = counts.done || 0;
+        var goalBox = $('statsGoal');
+        if (state.goal > 0) {
+            var pct = Math.min(100, Math.round((done / state.goal) * 100));
+            goalBox.hidden = false;
+            $('statsGoalText').textContent = 'أنجزت ' + done + ' من ' + state.goal + ' كتب';
+            $('statsGoalPct').textContent = pct + '%';
+            $('statsGoalFill').style.width = pct + '%';
+        } else {
+            goalBox.hidden = true;
+        }
+
+        var empty = $('statsEmpty');
+        if (total) {
+            empty.hidden = true;
+        } else {
+            empty.hidden = false;
+            $('statsEmptyText').textContent = 'لا توجد أرقام بعد. سجّل أول كتاب وستظهر هنا.';
+        }
+    }
+
+    /* ---------------- الخيارات ---------------- */
+
+    function buildChoice(wrapId, options, current, onPick) {
+        var wrap = $(wrapId);
+        wrap.textContent = '';
+        options.forEach(function (option) {
+            var button = document.createElement('button');
+            button.type = 'button';
+            button.textContent = option.label;
+            button.className = current === option.id ? 'is-on' : '';
+            button.setAttribute('aria-pressed', current === option.id ? 'true' : 'false');
+            button.addEventListener('click', function () { onPick(option.id); });
+            wrap.appendChild(button);
+        });
+    }
+
+    function renderSettings() {
+        buildChoice('setTheme', THEMES, state.theme, function (id) {
+            state.theme = id;
+            savePrefs();
+            applyAppearance();
+            renderSettings();
+        });
+        buildChoice('setSize', SIZES, state.size, function (id) {
+            state.size = id;
+            savePrefs();
+            applyAppearance();
+            renderSettings();
+        });
+        buildChoice('setLayout', LAYOUTS, state.layout, function (id) {
+            state.layout = id;
+            savePrefs();
+            applyAppearance();
+            renderSettings();
+        });
+        $('goalValue').textContent = String(state.goal);
+        $('goalMinus').disabled = state.goal <= 0;
+    }
+
+    function setGoal(value) {
+        var next = Math.round(Number(value));
+        if (!isFinite(next) || next < 0) next = 0;
+        if (next > 200) next = 200;
+        state.goal = next;
+        savePrefs();
+        renderSettings();
+        if (state.view === 'stats') renderStats();
+    }
+
+    function openSettings() {
+        clearToast();
+        lastFocus = document.activeElement;
+        renderSettings();
+        showSheet($('settings'));
+        setInert(true);
+        document.body.style.overflow = 'hidden';
+    }
+
+    function closeSettings() {
+        setInert(false);
+        document.body.style.overflow = $('sheet').hidden ? '' : 'hidden';
+        var target = lastFocus && lastFocus !== document.body && document.contains(lastFocus) ? lastFocus : $('openSettings');
+        lastFocus = null;
+        hideSheet($('settings'), function () {
+            if (target && target.focus) {
+                try { target.focus(); } catch (err) { /* لا شيء */ }
+            }
+        });
     }
 
     /* ---------------- editor ---------------- */
@@ -714,6 +1229,53 @@
                 wrap.appendChild(button);
             })(i);
         }
+    }
+
+    function buildQuoteRows() {
+        var wrap = $('fQuotes');
+        wrap.textContent = '';
+        state.draftQuotes.forEach(function (quote, index) {
+            var li = document.createElement('li');
+            li.className = 'quote-row';
+
+            var text = document.createElement('textarea');
+            text.className = 'quote-text';
+            text.rows = 2;
+            text.placeholder = 'نص الاقتباس أو الملاحظة';
+            text.value = quote.text;
+            text.addEventListener('input', function () { quote.text = text.value; });
+
+            var page = document.createElement('input');
+            page.className = 'quote-page';
+            page.type = 'text';
+            page.setAttribute('inputmode', 'numeric');
+            page.placeholder = 'الصفحة';
+            page.setAttribute('aria-label', 'رقم الصفحة');
+            page.value = quote.page;
+            page.addEventListener('input', function () { quote.page = page.value; });
+
+            var del = document.createElement('button');
+            del.type = 'button';
+            del.className = 'quote-del';
+            del.textContent = '✕';
+            del.setAttribute('aria-label', 'حذف هذا الاقتباس');
+            del.addEventListener('click', function () {
+                state.draftQuotes.splice(index, 1);
+                buildQuoteRows();
+            });
+
+            li.appendChild(text);
+            li.appendChild(page);
+            li.appendChild(del);
+            wrap.appendChild(li);
+        });
+    }
+
+    function paintPin() {
+        var button = $('fPin');
+        button.classList.toggle('is-on', state.draftPin === true);
+        button.setAttribute('aria-pressed', state.draftPin === true ? 'true' : 'false');
+        button.textContent = state.draftPin === true ? 'مثبّت في الأعلى ★' : 'تثبيت في الأعلى';
     }
 
     function showSheet(node) {
@@ -765,10 +1327,18 @@
         $('fShelf').value = book ? book.shelf : '';
         $('fPerson').value = book ? book.person : '';
         $('fNote').value = book ? book.note : '';
+        $('fTags').value = book ? book.tags.join('، ') : '';
         $('fDate').value = book ? book.addedAt : todayISO();
+        state.draftPin = book ? book.pinned === true : false;
+        state.draftQuotes = book ? book.quotes.map(function (quote) {
+            return { id: quote.id, text: quote.text, page: quote.page };
+        }) : [];
         $('formErr').hidden = true;
         buildSegments();
         buildStars();
+        buildQuoteRows();
+        paintPin();
+        $('shareRow').hidden = !book;
 
         showSheet($('sheet'));
         setInert(true);
@@ -808,6 +1378,9 @@
             note: $('fNote').value.trim().slice(0, 2000),
             status: state.draftStatus,
             rating: state.draftRating,
+            tags: parseTagsInput($('fTags').value),
+            pinned: state.draftPin === true,
+            quotes: sanitizeQuotes(state.draftQuotes),
             addedAt: isISODate(date) ? date : todayISO()
         };
 
@@ -822,6 +1395,10 @@
                     existing.note = data.note;
                     existing.status = data.status;
                     existing.rating = data.rating;
+                    existing.tags = data.tags;
+                    existing.quotes = data.quotes;
+                    if (data.pinned && !existing.pinned) existing.pinOrder = -1;
+                    existing.pinned = data.pinned;
                     existing.addedAt = data.addedAt;
                     break;
                 }
@@ -836,10 +1413,16 @@
                 note: data.note,
                 status: data.status,
                 rating: data.rating,
+                tags: data.tags,
+                pinned: data.pinned,
+                pinOrder: data.pinned ? -1 : 0,
+                quotes: data.quotes,
                 addedAt: data.addedAt,
                 createdAt: Date.now()
             });
         }
+
+        normalizePins();
 
         var wasNew = !state.editingId;
         var addedId = null;
@@ -1224,6 +1807,120 @@
         }
     }
 
+    function findBook(id) {
+        for (var i = 0; i < state.books.length; i++) {
+            if (state.books[i].id === id) return state.books[i];
+        }
+        return null;
+    }
+
+    function bookShareText(book) {
+        var lines = [book.title];
+        if (book.author) lines.push(book.author);
+        var bits = ['الحالة: ' + statusLabel(book.status)];
+        if (book.shelf) bits.push('الرف: ' + book.shelf);
+        if (book.person) bits.push(personLabel(book.status) + ' ' + book.person);
+        if (book.rating > 0) bits.push('التقييم: ' + starsText(book.rating));
+        if (book.tags.length) bits.push('الوسوم: ' + book.tags.join('، '));
+        lines.push(bits.join(' · '));
+        if (book.note) lines.push(book.note);
+        if (book.quotes.length) {
+            var quote = book.quotes[0];
+            lines.push('«' + quote.text + '»' + (quote.page ? ' (ص ' + quote.page + ')' : ''));
+        }
+        lines.push('من مكتبتي');
+        return lines.join('\n');
+    }
+
+    function copyText(text, message) {
+        function done() { toast(message); }
+        function fallback() {
+            var area = document.createElement('textarea');
+            area.value = text;
+            area.setAttribute('readonly', 'readonly');
+            area.style.position = 'fixed';
+            area.style.opacity = '0';
+            document.body.appendChild(area);
+            area.select();
+            var ok = false;
+            try { ok = document.execCommand('copy'); } catch (err) { ok = false; }
+            document.body.removeChild(area);
+            if (ok) done();
+            else toast('تعذّر النسخ في هذا المتصفح');
+        }
+        if (navigator.clipboard && navigator.clipboard.writeText) {
+            navigator.clipboard.writeText(text).then(done, fallback);
+        } else {
+            fallback();
+        }
+    }
+
+    function shareCurrentBook() {
+        var book = findBook(state.editingId);
+        if (!book) return;
+        var text = bookShareText(book);
+        if (navigator.share) {
+            navigator.share({ title: book.title, text: text }).catch(function () { /* ألغى المشاركة */ });
+            return;
+        }
+        copyText(text, 'تم نسخ تفاصيل الكتاب');
+    }
+
+    function copyCurrentBook() {
+        var book = findBook(state.editingId);
+        if (!book) return;
+        copyText(bookShareText(book), 'تم نسخ تفاصيل الكتاب');
+    }
+
+    function csvCell(value) {
+        var text = String(value == null ? '' : value);
+        if (/[",\n\r]/.test(text)) return '"' + text.replace(/"/g, '""') + '"';
+        return text;
+    }
+
+    function exportCsv() {
+        var rows = [['العنوان', 'المؤلف', 'الرف', 'الشخص', 'الحالة', 'التقييم', 'الوسوم', 'مثبّت', 'تاريخ الإضافة', 'عدد الاقتباسات']];
+        sortBooks(state.books.slice()).forEach(function (book) {
+            rows.push([
+                book.title,
+                book.author,
+                book.shelf,
+                book.person,
+                statusLabel(book.status),
+                book.rating ? String(book.rating) : '',
+                book.tags.join('، '),
+                book.pinned ? 'نعم' : 'لا',
+                book.addedAt,
+                String(book.quotes.length)
+            ]);
+        });
+        var csv = '\ufeff' + rows.map(function (row) {
+            return row.map(csvCell).join(',');
+        }).join('\r\n') + '\r\n';
+        var name = 'maktabati-' + stampNow() + '.csv';
+        var msg = $('backupMsg');
+        try {
+            var blob = new Blob([csv], { type: 'text/csv;charset=utf-8' });
+            var url = URL.createObjectURL(blob);
+            var link = document.createElement('a');
+            link.href = url;
+            link.download = name;
+            link.rel = 'noopener';
+            document.body.appendChild(link);
+            link.click();
+            setTimeout(function () {
+                if (link.parentNode) document.body.removeChild(link);
+                URL.revokeObjectURL(url);
+            }, 4000);
+            msg.textContent = 'تم تصدير ' + countObj(state.books.length) + ' في ملف CSV باسم ' + name + '. يفتح في Excel وGoogle Sheets، وفيه الوسوم والاقتباسات.';
+            msg.hidden = false;
+            toast('تم تصدير CSV');
+        } catch (err) {
+            msg.textContent = 'تعذّر إنشاء ملف CSV في هذا المتصفح.';
+            msg.hidden = false;
+        }
+    }
+
     function readImport(file) {
         var msg = $('backupMsg');
         if (file.size > 8 * 1024 * 1024) {
@@ -1342,7 +2039,25 @@
             }, 110);
         });
         $('exportBtn').addEventListener('click', exportLibrary);
-        $('authorBack').addEventListener('click', clearAuthor);
+        $('csvBtn').addEventListener('click', exportCsv);
+        $('authorBack').addEventListener('click', clearScope);
+        $('openSettings').addEventListener('click', openSettings);
+        $('tagBtn').addEventListener('click', openTags);
+        $('pinBtn').addEventListener('click', openPins);
+        $('addQuote').addEventListener('click', function () {
+            state.draftQuotes.push({ id: newId(), text: '', page: '' });
+            buildQuoteRows();
+            var areas = $('fQuotes').querySelectorAll('.quote-text');
+            if (areas.length) areas[areas.length - 1].focus();
+        });
+        $('fPin').addEventListener('click', function () {
+            state.draftPin = state.draftPin !== true;
+            paintPin();
+        });
+        $('shareBook').addEventListener('click', shareCurrentBook);
+        $('copyBook').addEventListener('click', copyCurrentBook);
+        $('goalMinus').addEventListener('click', function () { setGoal(state.goal - 1); });
+        $('goalPlus').addEventListener('click', function () { setGoal(state.goal + 1); });
         $('copyBtn').addEventListener('click', copyLibrary);
         window.addEventListener('storage', function (event) {
             if (event.key !== STORE_KEY) return;
@@ -1369,6 +2084,15 @@
         Array.prototype.forEach.call(document.querySelectorAll('[data-close]'), function (node) {
             node.addEventListener('click', closeEditor);
         });
+        Array.prototype.forEach.call(document.querySelectorAll('[data-set]'), function (node) {
+            node.addEventListener('click', closeSettings);
+        });
+        Array.prototype.forEach.call(document.querySelectorAll('[data-tag]'), function (node) {
+            node.addEventListener('click', closeTags);
+        });
+        Array.prototype.forEach.call(document.querySelectorAll('[data-pin]'), function (node) {
+            node.addEventListener('click', closePins);
+        });
         var backdrop = document.querySelector('#dialog [data-dlg]');
         if (backdrop) backdrop.addEventListener('click', closeDialog);
 
@@ -1384,6 +2108,9 @@
         document.addEventListener('keydown', function (event) {
             if (event.key !== 'Escape') return;
             if (!$('dialog').hidden) { closeDialog(); return; }
+            if (!$('settings').hidden) { closeSettings(); return; }
+            if (!$('tagSheet').hidden) { closeTags(); return; }
+            if (!$('pinSheet').hidden) { closePins(); return; }
             if (!$('sheet').hidden) closeEditor();
         });
     }
@@ -1392,7 +2119,20 @@
         state.storageOK = storageAvailable();
         state.books = load();
         var prefs = loadPrefs();
-        if (prefs && prefs.sort === 'title') state.sort = 'title';
+        if (prefs) {
+            if (prefs.sort === 'title') state.sort = 'title';
+            if (prefs.theme === 'light' || prefs.theme === 'dark' || prefs.theme === 'auto') state.theme = prefs.theme;
+            if (prefs.size === 's' || prefs.size === 'm' || prefs.size === 'l') state.size = prefs.size;
+            if (prefs.layout === 'list' || prefs.layout === 'grid') state.layout = prefs.layout;
+            if (typeof prefs.goal === 'number' && isFinite(prefs.goal) && prefs.goal >= 0) state.goal = Math.min(200, Math.round(prefs.goal));
+        }
+        applyAppearance();
+        try {
+            var scheme = window.matchMedia('(prefers-color-scheme: dark)');
+            var onScheme = function () { if (state.theme === 'auto') applyAppearance(); };
+            if (scheme.addEventListener) scheme.addEventListener('change', onScheme);
+            else if (scheme.addListener) scheme.addListener(onScheme);
+        } catch (err) { /* متصفح قديم */ }
         if (!state.storageOK) {
             showStorageWarning('هذا المتصفح لا يسمح بتخزين البيانات على الجهاز، أو أن التخزين معطّل (وضع التصفح الخاص مثلاً). الكتب التي تضيفها ستبقى حتى إغلاق الصفحة فقط، فاستخدم «تصدير المكتبة» لحفظها في ملف.');
         }
